@@ -26,6 +26,33 @@ class ConnectivityResult:
     remaining_islands: int
 
 
+def find_optimal_lamp_center(
+    solid_mask: np.ndarray,
+    search_x: tuple[float, float] = (0.25, 0.75),
+    search_y: tuple[float, float] = (0.25, 0.78),
+) -> tuple[float, float, float]:
+    """Find normalized (x, y) of the largest unbroken dark solid region for lamp placement.
+
+    Works identically for both dark_shadow (finds dark chest/torso) and light_silhouette
+    (finds largest dark empty pocket inside/around the glowing emblem). Returns
+    (center_x_norm, center_y_norm, free_radius_ratio).
+    """
+    h, w = solid_mask.shape[:2]
+    dark = solid_mask > 0
+    dist = distance_transform_edt(dark)
+    x0, x1 = int(round(w * search_x[0])), int(round(w * search_x[1]))
+    y0, y1 = int(round(h * search_y[0])), int(round(h * search_y[1]))
+    region = np.zeros_like(dark, dtype=bool)
+    region[y0:y1, x0:x1] = True
+    masked = np.where(region, dist, -1.0)
+    best_flat = int(np.argmax(masked))
+    by, bx = np.unravel_index(best_flat, solid_mask.shape)
+    free_r = float(dist[by, bx]) / float(max(h, w))
+    if free_r <= 0.0:
+        return 0.5, 0.5, 0.0
+    return round(float(bx) / float(w), 4), round(float(by) / float(h), 4), round(free_r, 4)
+
+
 def repair_connectivity(
     solid_mask_in: np.ndarray,
     wall_px_mm: float,
@@ -33,6 +60,8 @@ def repair_connectivity(
     min_feature_area_mm2: float = 1.2,
     border_px: int = 2,
     max_bridges: int = 200,
+    no_bridges: bool = False,
+    seam_stitch_px: int = 0,
 ) -> ConnectivityResult:
     """Clean tiny noise features and bridge every floating solid island to the frame.
 
@@ -55,6 +84,11 @@ def repair_connectivity(
     solid[:, -b:] = 1
 
     # Gentle morphological cleanup using a 4-connected cross kernel.
+    if seam_stitch_px > 0:
+        # Smoothly stitch narrow natural seams (e.g. armor plates, brow-to-temple gaps)
+        k_size = max(3, int(seam_stitch_px) | 1)
+        stitch_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_size, k_size))
+        solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, stitch_kernel, iterations=1)
     solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, FOUR_CONN, iterations=1)
     solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, FOUR_CONN, iterations=1)
     solid[:b, :] = 1
@@ -79,7 +113,20 @@ def repair_connectivity(
     solid_labels, n_solid = label(solid == 1, structure=FOUR_CONN)
     main_label = int(solid_labels[0, 0])
     removed_specks = 0
-    if n_solid > 1:
+    if no_bridges and n_solid > 1:
+        # KINO-style clean silhouette mode: keep ONLY the outer frame and the central
+        # silhouette anchored to the lamp body; drop all detached floating islands
+        # instead of drawing artificial stick bridges across faces/light regions.
+        mid = solid.shape[0] // 2
+        center_label = int(solid_labels[mid, mid])
+        keep_labels = {main_label}
+        if center_label > 0:
+            keep_labels.add(center_label)
+        for sid in range(1, n_solid + 1):
+            if sid not in keep_labels:
+                solid[solid_labels == sid] = 0
+                removed_specks += 1
+    elif n_solid > 1:
         counts = np.bincount(solid_labels.ravel())
         for sid in range(1, n_solid + 1):
             if sid != main_label and counts[sid] < min_feature_px:

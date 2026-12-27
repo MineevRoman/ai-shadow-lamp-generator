@@ -50,6 +50,26 @@ uv run ai-shadow-lamp build source/examples/circular_mandala.png \
   --projection-width-mm 420 \
   --run-id demo-wall-mandala
 
+# Настенная лампа 360° в плоском круглом корпусе без внешнего фланца (стиль «КИНО», dark_shadow)
+uv run ai-shadow-lamp build source/yuri_khoy_round_stencil.png \
+  --lamp-type wall_round \
+  --polarity dark_shadow \
+  --led-preset point_led_5mm \
+  --projection-width-mm 1050 \
+  --lamp-center-x 0.50 \
+  --lamp-center-y 0.72 \
+  --subject-scale 0.95 \
+  --no-bridges \
+  --run-id wall-yuri-khoy-round
+
+# Прямоугольный настенный короб 360° (без внешнего фланца, внутренний фиксатор)
+uv run ai-shadow-lamp build source/sektor_gaza_kino_stencil_nobridge.png \
+  --lamp-type wall_box \
+  --polarity dark_shadow \
+  --led-preset point_led_5mm \
+  --projection-width-mm 750 \
+  --no-bridges
+
 # Настенная лампа по картинке в ограниченном угловом секторе (110° ровно над лампой)
 uv run ai-shadow-lamp build source/examples/asymmetric_cat.png \
   --lamp-type wall_mount \

@@ -1,0 +1,37 @@
+{
+  "name": "wall_yuri_khoy_round",
+  "promoted_from_run_id": "wall-yuri-khoy-round",
+  "promoted_at": "2026-12-27T15:39:40.556402+00:00",
+  "deliverables": [
+    "shade.stl",
+    "base.stl",
+    "lamp_assembly.3mf",
+    "shadow_preview.png",
+    "mask_bridged.png",
+    "unfolded_stencil.svg"
+  ],
+  "metrics": {
+    "stencil_iou": 0.9765,
+    "target_iou": 0.9703,
+    "mirrored_target_iou": 0.7203,
+    "min_stencil_iou": 0.92,
+    "penumbra_mm": 14.2,
+    "initial_islands": 0,
+    "bridges_added": 0,
+    "remaining_islands": 0,
+    "removed_pinholes": 3,
+    "removed_specks": 3,
+    "polygon_count": 16,
+    "all_meshes_watertight": true,
+    "all_single_component": true,
+    "passed_optical_gate": true
+  },
+  "sha256": {
+    "shade.stl": "574b227240e04f6f6719d716416681203654bf409188bb3f7e4fcc80382c4b1a",
+    "base.stl": "24a21c56ec5746afb1c77571c9bbc591771249a641cc135cf6d9772ae1c76bc7",
+    "lamp_assembly.3mf": "6cd3ab6bd248866914efb6ed1a4c37f6bfb2a4becb72e5a5c295552f2527a8c4",
+    "shadow_preview.png": "2fa582fb19fe10fd944f66be8ce6cc14c1e4aaac402236dbfbaf337bedd0335d",
+    "mask_bridged.png": "5355358efcd08fd0534327e5c3c3d8ffc920548c67455c908f9f4701f45fc858",
+    "unfolded_stencil.svg": "71bad1b1332e0ba74482fa52cbebd237e901224907a4157b29c39a216e827660"
+  }
+}

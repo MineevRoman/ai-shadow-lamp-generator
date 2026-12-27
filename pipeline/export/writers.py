@@ -135,18 +135,29 @@ def export_run(
         artifacts.fused_mesh.export(fused_stl, file_type="stl")
         exported_files["lamp_single_body_stl"] = "lamp_single_body.stl"
 
-    # 3. Export multi-object 3MF assembly in world coordinates
+    # 3. Export multi-object 3MF print plate (parts laid out side-by-side flat on Z=0)
     assembly_3mf = run_dir / "lamp_assembly.3mf"
     scene = trimesh.Scene()
-    scene.add_geometry(artifacts.base_mesh, node_name="base", geom_name="base")
-    scene.add_geometry(artifacts.shade_mesh_world, node_name="shade", geom_name="shade")
+    base_plate = artifacts.base_mesh.copy()
+    shade_plate = artifacts.shade_mesh_print.copy()
+    gap_mm = 14.0
+    base_max_x = float(base_plate.bounds[1, 0])
+    shade_min_x = float(shade_plate.bounds[0, 0])
+    shift_x = base_max_x - shade_min_x + gap_mm
+    shade_plate.apply_translation([shift_x, 0.0, 0.0])
+    # Center both parts together around X=0 on the print bed
+    total_mid_x = 0.5 * (float(base_plate.bounds[0, 0]) + float(shade_plate.bounds[1, 0]))
+    base_plate.apply_translation([-total_mid_x, 0.0, 0.0])
+    shade_plate.apply_translation([-total_mid_x, 0.0, 0.0])
+    scene.add_geometry(base_plate, node_name="base", geom_name="base")
+    scene.add_geometry(shade_plate, node_name="shade", geom_name="shade")
     scene.export(assembly_3mf, file_type="3mf")
     exported_files["lamp_assembly_3mf"] = "lamp_assembly.3mf"
 
     # 4. Round-trip reload exported shade.stl to verify serialized geometry throws accurate shadow
     reloaded_shade = trimesh.load_mesh(shade_stl, file_type="stl")
     reloaded_shade.apply_transform(artifacts.shade_print_to_world_matrix)
-    is_wall_mount = geo.lamp_type == "wall_mount"
+    is_wall_mount = geo.lamp_type in ("wall_mount", "wall_box", "wall_round")
 
     sim = simulate_wall_shadow(
         shade_mesh_world=reloaded_shade,
@@ -158,6 +169,7 @@ def export_run(
         window_mask=artifacts.segmentation.window_mask,
         polarity=sil.polarity,
         wall_mount=is_wall_mount,
+        repeat_count=geo.repeat_count,
     )
 
     soft_preview = render_soft_shadow_preview(
@@ -169,6 +181,7 @@ def export_run(
         resolution=min(512, sil.canvas_resolution),
         wall_mount=is_wall_mount,
         window_mask=artifacts.segmentation.window_mask,
+        repeat_count=geo.repeat_count,
     )
 
     # 5. Export visual masks, shadow preview, and vector SVG

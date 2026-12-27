@@ -1,0 +1,37 @@
+{
+  "name": "wall_kish_spikes_round",
+  "promoted_from_run_id": "wall-kish-spikes-round",
+  "promoted_at": "2026-12-27T15:39:45.042331+00:00",
+  "deliverables": [
+    "shade.stl",
+    "base.stl",
+    "lamp_assembly.3mf",
+    "shadow_preview.png",
+    "mask_bridged.png",
+    "unfolded_stencil.svg"
+  ],
+  "metrics": {
+    "stencil_iou": 0.9741,
+    "target_iou": 0.9714,
+    "mirrored_target_iou": 0.355,
+    "min_stencil_iou": 0.92,
+    "penumbra_mm": 19.32,
+    "initial_islands": 0,
+    "bridges_added": 0,
+    "remaining_islands": 0,
+    "removed_pinholes": 0,
+    "removed_specks": 0,
+    "polygon_count": 7,
+    "all_meshes_watertight": true,
+    "all_single_component": true,
+    "passed_optical_gate": true
+  },
+  "sha256": {
+    "shade.stl": "5b29fa6a35232542a862e029290be26d903d94b0d4fca3b6421529f3c7e7b253",
+    "base.stl": "87f11b27df4f6a34338305ffd291ab98ed9eaa016489e6a6d6898bb4cd9c5dc4",
+    "lamp_assembly.3mf": "62292aeef06b6fef9f06f34a7adf1994eeaccc8c4408ecdadb093ba726f9bd48",
+    "shadow_preview.png": "cc3539013be6603f59d677c2a39ad71571c3f78799517ffa83ba73aa02f1ddd3",
+    "mask_bridged.png": "7765d29d0d9a995703609cac7ad963adb3bcf71e715e25a55fd7bcd0ec4ca298",
+    "unfolded_stencil.svg": "ecae6cb6390d1f3da4faaad5e80b35b19ae9f34a6d99f6f2fbac9e0e184a147a"
+  }
+}

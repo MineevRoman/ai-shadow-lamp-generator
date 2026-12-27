@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Shadow Lamp Generator · silhouette-forge</title>
+  <title>Генератор теневых ламп · silhouette-forge</title>
   <style>
     :root {
       --bg: #0b0d12;
@@ -444,6 +444,57 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
+
+    /* Interactive lamp placement composer */
+    .composer-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 12px;
+      background: radial-gradient(circle at 50% 45%, #161b29 0%, #090b10 85%);
+    }
+
+    #composerCanvas {
+      width: 100%;
+      max-width: 520px;
+      aspect-ratio: 1 / 1;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0d111a;
+      cursor: grab;
+      touch-action: none;
+      display: block;
+    }
+
+    #composerCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    .composer-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+      max-width: 520px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .composer-slider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .composer-slider input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
   </style>
   <script type="importmap">
     {
@@ -458,88 +509,100 @@
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
-        <h1>AI Shadow Lamp</h1>
+        <h1>Теневая лампа</h1>
         <span class="brand-tag">silhouette-forge</span>
       </div>
 
       <form id="generateForm">
         <div class="dropzone" id="dropzone">
           <input type="file" id="fileInput" name="file" accept="image/*" />
-          <div class="dropzone-title">Drop silhouette or photo</div>
-          <div class="dropzone-sub" id="fileLabel">PNG, JPG, WebP · click or drag &amp; drop</div>
-          <img id="sourcePreview" class="dropzone-preview" alt="Source preview" />
+          <div class="dropzone-title">Перетащите фото или силуэт</div>
+          <div class="dropzone-sub" id="fileLabel">PNG, JPG, WebP · нажмите или перетащите</div>
+          <img id="sourcePreview" class="dropzone-preview" alt="Предпросмотр исходника" />
         </div>
 
         <div class="field-grid" style="margin-top: 14px;">
-          <div class="field">
-            <label for="lampType">Lamp Type</label>
+          <div class="field full">
+            <label for="lampType">Тип светильника</label>
             <select id="lampType" name="lamp_type">
-              <option value="cylinder">Cylinder</option>
-              <option value="box">Box</option>
-              <option value="wall_mount">Wall Mount 360° (Настенный)</option>
+              <option value="wall_round" selected>Настенный круглый (плоский 360°)</option>
+              <option value="wall_box">Настенный короб (плоский 360°, стиль «КИНО»)</option>
+              <option value="wall_mount">Настенный с байонетом и сектором</option>
+              <option value="cylinder">Настольный цилиндр</option>
+              <option value="box">Настольный короб</option>
             </select>
           </div>
 
           <div class="field">
-            <label for="assemblyMode">Assembly Mode</label>
+            <label for="assemblyMode">Сборка</label>
             <select id="assemblyMode" name="assembly_mode">
-              <option value="split-parts">split-parts (0.25 mm fit)</option>
-              <option value="single-body">single-body</option>
+              <option value="split-parts">Разборная (зазор 0.25 мм)</option>
+              <option value="single-body">Монолит (1 деталь)</option>
             </select>
           </div>
 
           <div class="field">
-            <label for="polarity">Polarity</label>
+            <label for="polarity">Стиль тени</label>
             <select id="polarity" name="polarity">
-              <option value="light_silhouette">light_silhouette</option>
-              <option value="dark_shadow">dark_shadow</option>
+              <option value="dark_shadow" selected>Тёмный силуэт (светлая стена)</option>
+              <option value="light_silhouette">Светлый силуэт (тёмная стена)</option>
             </select>
           </div>
 
           <div class="field">
-            <label for="aiMode">AI Segmentation</label>
+            <label for="lampDiameter">Диаметр лампы (мм)</label>
+            <input type="number" id="lampDiameter" name="lamp_diameter_mm" value="68" min="48" max="240" step="2" />
+          </div>
+
+          <div class="field">
+            <label for="totalHeight">Вылет / высота (мм)</label>
+            <input type="number" id="totalHeight" name="total_height_mm" value="46" min="45" max="250" step="2" />
+          </div>
+
+          <div class="field">
+            <label for="aiMode">Сегментация</label>
             <select id="aiMode" name="ai_mode">
-              <option value="auto">auto</option>
-              <option value="always">always (isnet)</option>
-              <option value="never">never (BT.709)</option>
+              <option value="auto">Авто (ИИ / яркость)</option>
+              <option value="always">Всегда ИИ (isnet)</option>
+              <option value="never">Без ИИ (по яркости)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="wallThickness">Толщина стенки (мм)</label>
+            <input type="number" id="wallThickness" name="wall_thickness_mm" value="1.6" min="1.2" max="5.0" step="0.1" />
+          </div>
+
+          <div class="field full">
+            <label for="ledPreset">Источник света (LED)</label>
+            <select id="ledPreset" name="led_preset">
+              <option value="point_led_5mm">Точечный LED 5 мм (самая резкая тень)</option>
             </select>
           </div>
 
           <div class="field full">
-            <label for="ledPreset">LED Preset</label>
-            <select id="ledPreset" name="led_preset">
-              <option value="led_tealight_38mm">LED Tea Light (38–39 mm)</option>
-            </select>
+            <label for="projectionWidth">Диаметр проекции на стене (мм)</label>
+            <input type="number" id="projectionWidth" name="projection_width_mm" value="950" min="40" max="1200" step="10" />
           </div>
 
-          <div class="field">
-            <label for="wallThickness">Wall Thickness (mm)</label>
-            <input type="number" id="wallThickness" name="wall_thickness_mm" value="1.6" min="1.2" max="5.0" step="0.1" />
-          </div>
-
-          <div class="field">
-            <label for="projectionWidth">Projection Width (mm)</label>
-            <input type="number" id="projectionWidth" name="projection_width_mm" value="220" min="40" max="1200" step="10" />
-          </div>
-
-          <div class="field">
-            <label for="wallDistance">Wall Distance (mm)</label>
+          <div class="field" id="wallDistanceField">
+            <label for="wallDistance">До стены (мм)</label>
             <input type="number" id="wallDistance" name="wall_distance_mm" value="250" min="80" max="1500" step="10" />
           </div>
 
-          <div class="field">
-            <label for="repeatCount">Repeat Count</label>
+          <div class="field" id="repeatCountField">
+            <label for="repeatCount">Повторов по кругу</label>
             <input type="number" id="repeatCount" name="repeat_count" value="1" min="1" max="4" step="1" />
           </div>
 
           <div id="wallSectorFields" class="field full" style="display:none; padding:10px; border:1px solid var(--border); border-radius:8px; background:rgba(245,158,11,0.05);">
             <div class="field-grid">
               <div class="field">
-                <label for="sectorAngle">Sector Angle (°)</label>
-                <input type="number" id="sectorAngle" name="wall_sector_angle_deg" value="120" min="20" max="360" step="5" />
+                <label for="sectorAngle">Угол сектора (°)</label>
+                <input type="number" id="sectorAngle" name="wall_sector_angle_deg" value="360" min="20" max="360" step="5" />
               </div>
               <div class="field">
-                <label for="sectorCenter">Sector Direction</label>
+                <label for="sectorCenter">Направление</label>
                 <select id="sectorCenter" name="wall_sector_center_deg">
                   <option value="90" selected>90° · Над лампой</option>
                   <option value="0">0° · Справа</option>
@@ -548,67 +611,116 @@
                 </select>
               </div>
               <div class="field full">
-                <label for="sectorMapping">Sector Mapping</label>
+                <label for="sectorMapping">Раскладка в секторе</label>
                 <select id="sectorMapping" name="wall_sector_mapping">
-                  <option value="auto">auto (≤135° ровно, &gt;135° дугой, 360° круг)</option>
-                  <option value="planar">planar (ровно, ≤160°)</option>
-                  <option value="arc">arc (веером / дугой, 20..360°)</option>
-                  <option value="canvas">canvas (готовый круговой узор 360°)</option>
+                  <option value="auto">Авто (≤135° ровно, &gt;135° дугой, 360° круг)</option>
+                  <option value="planar">Ровно (≤160°)</option>
+                  <option value="arc">Веером / дугой (20..360°)</option>
+                  <option value="canvas">Полный круг 360°</option>
                 </select>
               </div>
             </div>
           </div>
 
+          <div class="field">
+            <label for="thresholdInput">Порог яркости (1–254)</label>
+            <input type="number" id="thresholdInput" name="threshold" value="128" min="1" max="254" step="5" />
+          </div>
+
+          <div class="field">
+            <label for="seamStitch">Склейка швов (px)</label>
+            <input type="number" id="seamStitch" name="seam_stitch_px" value="0" min="0" max="20" step="1" />
+          </div>
+
+          <div class="field full">
+            <label class="checkbox-row">
+              <input type="checkbox" id="noBridges" name="no_bridges" checked />
+              <span>Без перемычек (стиль «КИНО», убирать висящие островки)</span>
+            </label>
+          </div>
+
           <div class="field full">
             <label class="checkbox-row">
               <input type="checkbox" id="invertMask" name="invert" />
-              <span>Invert input image polarity</span>
+              <span>Инвертировать цвета входного фото</span>
             </label>
           </div>
         </div>
 
         <button type="submit" id="generateBtn" class="btn btn-primary" style="width: 100%; margin-top: 8px;">
           <span class="spinner"></span>
-          <span id="generateBtnText">Generate Shadow Lamp</span>
+          <span id="generateBtnText">Сгенерировать лампу</span>
         </button>
       </form>
 
       <div class="safety-note">
-        <strong>LED-only safety:</strong> Matte black PLA softens near 55&nbsp;°C. Never use wax candles. Minimum wall thickness 1.2&nbsp;mm (1.6&nbsp;mm default).
+        <strong>Безопасность (только LED):</strong> матовый чёрный PLA размягчается при ~55&nbsp;°C. Никогда не используйте восковые свечи и лампы накаливания.
       </div>
     </aside>
 
     <main class="main">
       <div class="topbar">
         <div class="badges" id="metricsBadges">
-          <span class="badge" id="badgeRun">Run: <strong>—</strong></span>
-          <span class="badge" id="badgeWatertight">Watertight: <strong>—</strong></span>
-          <span class="badge" id="badgeBridges">Islands Bridged: <strong>—</strong></span>
-          <span class="badge" id="badgeStencilIou">Stencil IoU: <strong>—</strong></span>
-          <span class="badge" id="badgeTargetIou">Target IoU: <strong>—</strong></span>
-          <span class="badge" id="badgePenumbra">Penumbra: <strong>—</strong></span>
+          <span class="badge" id="badgeRun">Сборка: <strong>—</strong></span>
+          <span class="badge" id="badgeWatertight">Герметичность: <strong>—</strong></span>
+          <span class="badge" id="badgeBridges">Перемычки: <strong>—</strong></span>
+          <span class="badge" id="badgeStencilIou">Точность (IoU): <strong>—</strong></span>
+          <span class="badge" id="badgeTargetIou">Сходство: <strong>—</strong></span>
+          <span class="badge" id="badgePenumbra">Полутень: <strong>—</strong></span>
         </div>
       </div>
 
       <div id="statusBanner" class="banner"></div>
 
       <div class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="tab3d" type="button">3D Mesh Preview</button>
-        <button class="tab-btn" data-tab="tab2d" type="button">Stencil &amp; Shadow Simulation</button>
+        <button class="tab-btn active" data-tab="tabComposer" type="button">Позиция лампы на фото</button>
+        <button class="tab-btn" data-tab="tab2d" type="button">Маска и симуляция тени</button>
+        <button class="tab-btn" data-tab="tab3d" type="button">3D-модель (Three.js)</button>
       </div>
 
       <section class="stage-grid">
-        <div id="tab3d" class="tab-panel active">
+        <div id="tabComposer" class="tab-panel active">
           <div class="card">
             <div class="card-header">
-              <span class="card-title">Interactive STL Preview (Three.js)</span>
-              <span class="card-sub" id="meshSummary">No run loaded</span>
+              <span class="card-title">Перетащите светильник в нужное место на фото</span>
+              <span class="card-sub" id="composerCoords">Позиция: X 50% · Y 50% · Ореол: ~87 см</span>
+            </div>
+            <div class="composer-wrap">
+              <canvas id="composerCanvas" width="600" height="600"></canvas>
+              <div class="composer-toolbar">
+                <div class="composer-slider">
+                  <label for="subjectScale" style="white-space:nowrap;">Масштаб фото:</label>
+                  <input type="range" id="subjectScale" min="0.4" max="1.8" step="0.05" value="1.0" />
+                  <span id="subjectScaleVal" style="font-family:var(--mono);min-width:38px;">100%</span>
+                </div>
+                <button type="button" id="previewMaskBtn" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;">
+                  Ч/б трафарет
+                </button>
+                <button type="button" id="autoPlaceBtn" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;">
+                  Авто-центр
+                </button>
+                <button type="button" id="resetLampPosBtn" class="btn btn-secondary" style="padding:6px 10px;font-size:12px;">
+                  Сброс
+                </button>
+              </div>
+              <div style="font-size:12px;color:var(--muted);max-width:520px;text-align:center;">
+                Зажмите и перетащите красный контур корпуса по фото (сплошной красный — реальный диаметр корпуса, пунктир — его ближняя тень на стене). Оранжевый контур — граница светового ореола.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab3d" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Интерактивный 3D-просмотр (Three.js)</span>
+              <span class="card-sub" id="meshSummary">Модель ещё не сгенерирована</span>
             </div>
             <div id="viewport3d">
               <div class="viewport-overlay" id="viewportOverlay">
-                Upload an image and click <strong>Generate Shadow Lamp</strong> to inspect <code>shade.stl</code> &amp; <code>base.stl</code> in 3D.
+                Загрузите изображение, выберите положение лампы и нажмите <strong>Сгенерировать лампу</strong>, чтобы осмотреть <code>shade.stl</code> и <code>base.stl</code> в 3D.
               </div>
-              <div class="viewport-hint">Drag: orbit · Scroll: zoom · Right-drag: pan</div>
+              <div class="viewport-hint">ЛКМ: вращение · Колесо: зум · ПКМ: сдвиг</div>
             </div>
           </div>
         </div>
@@ -617,17 +729,17 @@
           <div class="dual-cards">
             <div class="card">
               <div class="card-header">
-                <span class="card-title">Bridged Stencil (<code>mask_bridged.png</code>)</span>
-                <span class="card-sub">4-connected &amp; &ge;1.2 mm bridges</span>
+                <span class="card-title">Маска с перемычками (<code>mask_bridged.png</code>)</span>
+                <span class="card-sub">4-связность · перемычки &ge; 1.2 мм</span>
               </div>
-              <div class="img-frame" id="frameBridged">Awaiting generation…</div>
+              <div class="img-frame" id="frameBridged">Ожидание генерации…</div>
             </div>
             <div class="card">
               <div class="card-header">
-                <span class="card-title">Ray-Cast Wall Shadow (<code>shadow_preview.png</code>)</span>
-                <span class="card-sub">Gate: Stencil IoU &ge; 0.92</span>
+                <span class="card-title">Симуляция тени на стене (<code>shadow_preview.png</code>)</span>
+                <span class="card-sub">Порог качества: IoU &ge; 0.92</span>
               </div>
-              <div class="img-frame" id="frameShadow">Awaiting generation…</div>
+              <div class="img-frame" id="frameShadow">Ожидание генерации…</div>
             </div>
           </div>
         </div>
@@ -643,8 +755,8 @@
         </div>
 
         <div class="promote-group">
-          <input type="text" id="promoteName" placeholder="production_name" disabled />
-          <button type="button" id="promoteBtn" class="btn btn-ok" disabled>Promote to Production</button>
+          <input type="text" id="promoteName" placeholder="имя_релиза" disabled />
+          <button type="button" id="promoteBtn" class="btn btn-ok" disabled>В продакшен</button>
         </div>
       </div>
     </main>
@@ -666,6 +778,258 @@
 
     let currentRunId = null;
     let selectedFile = null;
+    let loadedImage = null;
+    let stencilPreviewImage = null;
+    let showStencilOverlay = false;
+    let lampCenterX = 0.5;
+    let lampCenterY = 0.5;
+    let subjectScale = 1.0;
+    let isDraggingLamp = false;
+
+    const composerCanvas = document.getElementById('composerCanvas');
+    const composerCtx = composerCanvas.getContext('2d');
+    const composerCoords = document.getElementById('composerCoords');
+    const subjectScaleInput = document.getElementById('subjectScale');
+    const subjectScaleVal = document.getElementById('subjectScaleVal');
+    const resetLampPosBtn = document.getElementById('resetLampPosBtn');
+    const previewMaskBtn = document.getElementById('previewMaskBtn');
+    const autoPlaceBtn = document.getElementById('autoPlaceBtn');
+
+    function getComposerGeometry() {
+      const W = composerCanvas.width;
+      const H = composerCanvas.height;
+      const ltype = document.getElementById('lampType').value;
+      const projW = Math.max(40, Number(document.getElementById('projectionWidth').value) || 950);
+      const lampDiamMm = Math.max(48, Number(document.getElementById('lampDiameter').value) || 68);
+      const totalH = Math.max(45, Number(document.getElementById('totalHeight').value) || 46);
+      const wallT = Math.max(1.2, Number(document.getElementById('wallThickness').value) || 1.6);
+      const isFlushWall = ltype === 'wall_round' || ltype === 'wall_box';
+      const marginRatio = isFlushWall ? 0.04 : 0.08;
+      // Image base square inside canvas so user sees photo + halo around draggable lamp
+      const imgSquareSize = W * (1.0 - 2.0 * marginRatio) * subjectScale;
+      const imgX = (W - imgSquareSize) / 2.0;
+      const imgY = (H - imgSquareSize) / 2.0;
+      // Lamp handle position on canvas
+      const lampPxX = imgX + lampCenterX * imgSquareSize;
+      const lampPxY = imgY + lampCenterY * imgSquareSize;
+      // Halo radius on canvas (matches 1:1 with projection_width_mm)
+      const haloR = (W / 2.0) * (1.0 - 2.0 * marginRatio);
+      // True-to-scale physical lamp dimensions in canvas pixels
+      const pxPerMm = W / projW;
+      const outerRmm = lampDiamMm / 2.0;
+      const innerRmm = Math.max(22.0, outerRmm - wallT);
+      const ledZ = isFlushWall ? Math.max(22.0, totalH - 14.0) : Math.max(30.0, totalH * 0.54);
+      const collarZ = isFlushWall ? 11.5 : 15.5;
+      const shadowScale = ledZ / Math.max(1.0, ledZ - collarZ);
+      const lampR = outerRmm * pxPerMm;
+      const shadowR = outerRmm * shadowScale * pxPerMm;
+      const lampBoxW = lampDiamMm * pxPerMm;
+      const lampBoxH = (2.0 * (innerRmm * 1.25 + wallT)) * pxPerMm;
+      const shadowBoxW = lampBoxW * shadowScale;
+      const shadowBoxH = lampBoxH * shadowScale;
+      return {
+        W, H, ltype, projW, lampDiamMm, shadowDiamMm: lampDiamMm * shadowScale,
+        marginRatio, imgSquareSize, imgX, imgY,
+        lampPxX, lampPxY, haloR, lampR, shadowR,
+        lampBoxW, lampBoxH, shadowBoxW, shadowBoxH,
+      };
+    }
+
+    function drawComposer() {
+      const g = getComposerGeometry();
+      const ctx = composerCtx;
+      ctx.clearRect(0, 0, g.W, g.H);
+
+      // Background grid
+      ctx.fillStyle = '#0d111a';
+      ctx.fillRect(0, 0, g.W, g.H);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1;
+      for (let i = 60; i < g.W; i += 60) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, g.H); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(g.W, i); ctx.stroke();
+      }
+
+      const activeImg = (showStencilOverlay && stencilPreviewImage) ? stencilPreviewImage : loadedImage;
+      if (activeImg) {
+        // Fit source image aspect ratio into imgSquareSize (matching _fit_to_square_rgb)
+        const scale = Math.min(g.imgSquareSize / activeImg.width, g.imgSquareSize / activeImg.height);
+        const dw = activeImg.width * scale;
+        const dh = activeImg.height * scale;
+        const dx = g.imgX + (g.imgSquareSize - dw) / 2.0;
+        const dy = g.imgY + (g.imgSquareSize - dh) / 2.0;
+
+        // Draw subtle photo backdrop
+        ctx.fillStyle = showStencilOverlay ? '#141822' : '#ffffff';
+        ctx.fillRect(g.imgX, g.imgY, g.imgSquareSize, g.imgSquareSize);
+        ctx.drawImage(activeImg, dx, dy, dw, dh);
+      } else {
+        ctx.fillStyle = '#93a0b8';
+        ctx.font = '15px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Загрузите фото слева, чтобы двигать светильник', g.W / 2, g.H / 2 - 8);
+        ctx.font = '12px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.fillStyle = '#64748b';
+        ctx.fillText('Перетащите красный маркер в тёмную область (например, на грудь)', g.W / 2, g.H / 2 + 16);
+      }
+
+      // Draw outer projection halo centered on the draggable lamp
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      if (g.ltype === 'wall_box' || g.ltype === 'box' || g.ltype === 'cylinder') {
+        ctx.strokeRect(g.lampPxX - g.haloR, g.lampPxY - g.haloR, g.haloR * 2, g.haloR * 2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(g.lampPxX, g.lampPxY, g.haloR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Draw draggable physical lamp body (true-to-scale) + dashed near-collar shadow footprint
+      ctx.save();
+      // 1. Dashed near-collar shadow on the wall
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      if (g.ltype === 'wall_box' || g.ltype === 'box') {
+        ctx.strokeRect(
+          g.lampPxX - g.shadowBoxW / 2,
+          g.lampPxY - g.shadowBoxH / 2,
+          g.shadowBoxW,
+          g.shadowBoxH
+        );
+      } else {
+        ctx.beginPath();
+        ctx.arc(g.lampPxX, g.lampPxY, g.shadowR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // 2. Solid red physical lamp body (exact real diameter)
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.5;
+      if (g.ltype === 'wall_box' || g.ltype === 'box') {
+        ctx.fillRect(g.lampPxX - g.lampBoxW / 2, g.lampPxY - g.lampBoxH / 2, g.lampBoxW, g.lampBoxH);
+        ctx.strokeRect(g.lampPxX - g.lampBoxW / 2, g.lampPxY - g.lampBoxH / 2, g.lampBoxW, g.lampBoxH);
+      } else {
+        ctx.beginPath();
+        ctx.arc(g.lampPxX, g.lampPxY, g.lampR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Center crosshair dot
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(g.lampPxX, g.lampPxY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const haloCm = Math.round((g.projW * (1.0 - 2.0 * g.marginRatio)) / 10);
+      const lampCm = (g.lampDiamMm / 10).toFixed(1);
+      const shadowCm = (g.shadowDiamMm / 10).toFixed(1);
+      composerCoords.textContent =
+        `X ${Math.round(lampCenterX * 100)}% · Y ${Math.round(lampCenterY * 100)}% · Лампа Ø ${lampCm} см (тень ~${shadowCm} см) · Ореол ~${haloCm} см`;
+    }
+
+    function updateLampFromPointer(clientX, clientY) {
+      const rect = composerCanvas.getBoundingClientRect();
+      const px = ((clientX - rect.left) / rect.width) * composerCanvas.width;
+      const py = ((clientY - rect.top) / rect.height) * composerCanvas.height;
+      const g = getComposerGeometry();
+      const nx = (px - g.imgX) / Math.max(1, g.imgSquareSize);
+      const ny = (py - g.imgY) / Math.max(1, g.imgSquareSize);
+      lampCenterX = Math.min(0.95, Math.max(0.05, nx));
+      lampCenterY = Math.min(0.95, Math.max(0.05, ny));
+      drawComposer();
+    }
+
+    composerCanvas.addEventListener('pointerdown', (e) => {
+      isDraggingLamp = true;
+      composerCanvas.classList.add('dragging');
+      composerCanvas.setPointerCapture(e.pointerId);
+      updateLampFromPointer(e.clientX, e.clientY);
+    });
+    composerCanvas.addEventListener('pointermove', (e) => {
+      if (!isDraggingLamp) return;
+      updateLampFromPointer(e.clientX, e.clientY);
+    });
+    composerCanvas.addEventListener('pointerup', () => {
+      isDraggingLamp = false;
+      composerCanvas.classList.remove('dragging');
+    });
+    composerCanvas.addEventListener('pointercancel', () => {
+      isDraggingLamp = false;
+      composerCanvas.classList.remove('dragging');
+    });
+
+    subjectScaleInput.addEventListener('input', () => {
+      subjectScale = Number(subjectScaleInput.value) || 1.0;
+      subjectScaleVal.textContent = `${Math.round(subjectScale * 100)}%`;
+      drawComposer();
+    });
+
+    resetLampPosBtn.addEventListener('click', () => {
+      lampCenterX = 0.5;
+      lampCenterY = 0.5;
+      subjectScale = 1.0;
+      subjectScaleInput.value = '1.0';
+      subjectScaleVal.textContent = '100%';
+      drawComposer();
+    });
+
+    async function fetchMaskPreview(applyAutoCenter = false) {
+      if (!selectedFile) {
+        showBanner('Сначала загрузите изображение.', 'err');
+        return;
+      }
+      clearBanner();
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      fd.append('polarity', document.getElementById('polarity').value);
+      fd.append('ai_mode', document.getElementById('aiMode').value);
+      fd.append('threshold', document.getElementById('thresholdInput').value);
+      fd.append('seam_stitch_px', document.getElementById('seamStitch').value);
+      fd.append('no_bridges', document.getElementById('noBridges').checked ? 'true' : 'false');
+      fd.append('invert', document.getElementById('invertMask').checked ? 'true' : 'false');
+      try {
+        const res = await fetch('/api/preview-mask', { method: 'POST', body: fd });
+        const payload = await res.json();
+        if (!res.ok) throw new Error(payload.detail || `Ошибка (${res.status})`);
+        if (applyAutoCenter && payload.optimal_lamp_center_x != null) {
+          lampCenterX = Number(payload.optimal_lamp_center_x);
+          lampCenterY = Number(payload.optimal_lamp_center_y);
+        }
+        const img = new Image();
+        img.onload = () => {
+          stencilPreviewImage = img;
+          showStencilOverlay = true;
+          previewMaskBtn.textContent = 'Исходник';
+          drawComposer();
+        };
+        img.src = payload.preview_data_url;
+        showBanner(
+          `Трафарет готов (${payload.method}) · перемычек: ${payload.bridges_added}, авто-центр: X ${Math.round(payload.optimal_lamp_center_x * 100)}% · Y ${Math.round(payload.optimal_lamp_center_y * 100)}%`,
+          'ok'
+        );
+      } catch (err) {
+        showBanner(`Ошибка предпросмотра: ${err?.message || err}`, 'err');
+      }
+    }
+
+    previewMaskBtn.addEventListener('click', () => {
+      if (showStencilOverlay) {
+        showStencilOverlay = false;
+        previewMaskBtn.textContent = 'Ч/б трафарет';
+        drawComposer();
+      } else {
+        fetchMaskPreview(false);
+      }
+    });
+
+    autoPlaceBtn.addEventListener('click', () => fetchMaskPreview(true));
 
     // Three.js state (lazy-loaded with graceful CDN fallback)
     let threeAvailable = false;
@@ -746,8 +1110,8 @@
       } catch (err) {
         threeError = err;
         viewportOverlay.innerHTML =
-          '3D WebGL preview unavailable (Three.js CDN could not be reached).<br/>' +
-          'You can still inspect <strong>Stencil &amp; Shadow Simulation</strong> and download the STL / 3MF files below.';
+          '3D-просмотр недоступен (не удалось загрузить Three.js CDN).<br/>' +
+          'Вы всё равно можете открыть <strong>Маску и симуляцию тени</strong> и скачать STL / 3MF ниже.';
         return false;
       }
     }
@@ -785,10 +1149,19 @@
     function attachFile(file) {
       if (!file) return;
       selectedFile = file;
-      fileLabel.textContent = `${file.name} (${Math.round(file.size / 1024)} KB)`;
+      stencilPreviewImage = null;
+      showStencilOverlay = false;
+      previewMaskBtn.textContent = 'Ч/б трафарет';
+      fileLabel.textContent = `${file.name} (${Math.round(file.size / 1024)} КБ)`;
       const url = URL.createObjectURL(file);
       sourcePreview.src = url;
       sourcePreview.style.display = 'inline-block';
+      const img = new Image();
+      img.onload = () => {
+        loadedImage = img;
+        drawComposer();
+      };
+      img.src = url;
       if (!promoteName.value) {
         promoteName.value = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase();
       }
@@ -824,20 +1197,9 @@
             opt.textContent = cfg.label || key;
             select.appendChild(opt);
           }
-        }
-        if (data.defaults) {
-          const g = data.defaults.geometry || data.defaults || {};
-          const s = data.defaults.silhouette || data.defaults || {};
-          if (g.lamp_type) document.getElementById('lampType').value = g.lamp_type;
-          if (g.assembly_mode) document.getElementById('assemblyMode').value = g.assembly_mode;
-          if (s.polarity) document.getElementById('polarity').value = s.polarity;
-          if (g.led_preset) select.value = g.led_preset;
-          if (s.ai_mode) document.getElementById('aiMode').value = s.ai_mode;
-          if (g.wall_thickness_mm != null) document.getElementById('wallThickness').value = g.wall_thickness_mm;
-          if (g.projection_width_mm != null) document.getElementById('projectionWidth').value = g.projection_width_mm;
-          if (g.wall_distance_mm != null) document.getElementById('wallDistance').value = g.wall_distance_mm;
-          if (g.repeat_count != null) document.getElementById('repeatCount').value = g.repeat_count;
-          if (s.invert != null) document.getElementById('invertMask').checked = Boolean(s.invert);
+          if ([...select.options].some((o) => o.value === 'point_led_5mm')) {
+            select.value = 'point_led_5mm';
+          }
         }
       } catch {
         // Keep built-in fallback defaults if offline
@@ -928,6 +1290,16 @@
 
       try {
         const loaded = await Promise.all(tasks);
+        // Lay out split-parts side-by-side on the print bed so both shade and base are clearly visible
+        if (loaded.length === 2) {
+          const b0 = new THREE.Box3().setFromObject(loaded[0]);
+          const b1 = new THREE.Box3().setFromObject(loaded[1]);
+          const w0 = b0.max.x - b0.min.x;
+          const w1 = b1.max.x - b1.min.x;
+          const gap = 16;
+          loaded[0].position.x -= (w1 + gap) / 2;
+          loaded[1].position.x += (w0 + gap) / 2;
+        }
         loaded.forEach((m) => meshGroup.add(m));
 
         const box = new THREE.Box3().setFromObject(meshGroup);
@@ -952,43 +1324,43 @@
       const metrics = report.metrics || {};
       const files = data.files || {};
 
-      setBadge('badgeRun', 'Run', currentRunId);
+      setBadge('badgeRun', 'Сборка', currentRunId);
 
       const watertight = metrics.all_meshes_watertight;
       setBadge(
         'badgeWatertight',
-        'Watertight',
-        watertight === true ? 'PASS' : watertight === false ? 'FAIL' : '—',
+        'Герметичность',
+        watertight === true ? 'ОК' : watertight === false ? 'ОШИБКА' : '—',
         watertight === true ? 'ok' : watertight === false ? 'err' : ''
       );
 
       const bridged =
         metrics.initial_islands != null && metrics.bridges_added != null
-          ? `${metrics.initial_islands} -> +${metrics.bridges_added}`
+          ? `${metrics.bridges_added} (островов: ${metrics.initial_islands})`
           : '—';
-      setBadge('badgeBridges', 'Islands Bridged', bridged);
+      setBadge('badgeBridges', 'Перемычки', bridged);
 
       if (metrics.stencil_iou != null) {
         const sIou = Number(metrics.stencil_iou);
-        setBadge('badgeStencilIou', 'Stencil IoU', sIou.toFixed(3), sIou >= 0.92 ? 'ok' : 'warn');
+        setBadge('badgeStencilIou', 'Точность (IoU)', sIou.toFixed(3), sIou >= 0.92 ? 'ok' : 'warn');
       } else {
-        setBadge('badgeStencilIou', 'Stencil IoU', '—');
+        setBadge('badgeStencilIou', 'Точность (IoU)', '—');
       }
 
       setBadge(
         'badgeTargetIou',
-        'Target IoU',
+        'Сходство',
         metrics.target_iou != null ? Number(metrics.target_iou).toFixed(3) : '—'
       );
 
       setBadge(
         'badgePenumbra',
-        'Penumbra',
-        metrics.penumbra_mm != null ? `${Number(metrics.penumbra_mm).toFixed(1)} mm` : '—'
+        'Полутень',
+        metrics.penumbra_mm != null ? `${Number(metrics.penumbra_mm).toFixed(1)} мм` : '—'
       );
 
       const meshKeys = Object.keys(report.meshes || {}).join(', ');
-      meshSummary.textContent = meshKeys ? `Meshes: ${meshKeys}` : `Run ${currentRunId}`;
+      meshSummary.textContent = meshKeys ? `Детали: ${meshKeys}` : `Сборка ${currentRunId}`;
 
       const shadeUrl = files.shade_stl || files['shade.stl'];
       const baseUrl = files.base_stl || files['base.stl'];
@@ -1025,7 +1397,7 @@
       clearBanner();
 
       if (!selectedFile) {
-        showBanner('Please select or drop a source image first.', 'err');
+        showBanner('Сначала загрузите исходное изображение.', 'err');
         return;
       }
 
@@ -1036,33 +1408,49 @@
       fd.append('polarity', document.getElementById('polarity').value);
       fd.append('led_preset', document.getElementById('ledPreset').value);
       fd.append('ai_mode', document.getElementById('aiMode').value);
-      fd.append('wall_thickness_mm', document.getElementById('wallThickness').value);
+      fd.append('threshold', document.getElementById('thresholdInput').value);
+      fd.append('seam_stitch_px', document.getElementById('seamStitch').value);
+      const wallTVal = Number(document.getElementById('wallThickness').value) || 1.6;
+      const lampDiamVal = Number(document.getElementById('lampDiameter').value) || 68;
+      const innerRVal = Math.max(22.0, lampDiamVal / 2.0 - wallTVal);
+      fd.append('wall_thickness_mm', String(wallTVal));
+      fd.append('inner_radius_mm', innerRVal.toFixed(2));
       fd.append('projection_width_mm', document.getElementById('projectionWidth').value);
       fd.append('wall_distance_mm', document.getElementById('wallDistance').value);
       fd.append('wall_sector_angle_deg', document.getElementById('sectorAngle').value);
       fd.append('wall_sector_center_deg', document.getElementById('sectorCenter').value);
       fd.append('wall_sector_mapping', document.getElementById('sectorMapping').value);
       fd.append('repeat_count', document.getElementById('repeatCount').value);
+      fd.append('total_height_mm', document.getElementById('totalHeight').value);
+      fd.append('lamp_center_x', lampCenterX.toFixed(4));
+      fd.append('lamp_center_y', lampCenterY.toFixed(4));
+      fd.append('subject_scale', subjectScale.toFixed(3));
+      fd.append('no_bridges', document.getElementById('noBridges').checked ? 'true' : 'false');
       fd.append('invert', document.getElementById('invertMask').checked ? 'true' : 'false');
 
       generateBtn.disabled = true;
       generateBtn.classList.add('loading');
-      generateBtnText.textContent = 'Generating…';
+      generateBtnText.textContent = 'Генерация…';
 
       try {
         const res = await fetch('/api/generate', { method: 'POST', body: fd });
         const payload = await res.json();
         if (!res.ok) {
-          throw new Error(payload.detail || `Server error (${res.status})`);
+          throw new Error(payload.detail || `Ошибка сервера (${res.status})`);
         }
         renderRunResults(payload);
-        showBanner(`Generated run ${payload.run_id} successfully.`, 'ok');
+        // Automatically switch to shadow preview tab so user sees the result right away
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        document.querySelector('[data-tab="tab2d"]').classList.add('active');
+        document.getElementById('tab2d').classList.add('active');
+        showBanner(`Сборка ${payload.run_id} успешно готова.`, 'ok');
       } catch (err) {
-        showBanner(`Generation failed: ${err?.message || err}`, 'err');
+        showBanner(`Ошибка генерации: ${err?.message || err}`, 'err');
       } finally {
         generateBtn.disabled = false;
         generateBtn.classList.remove('loading');
-        generateBtnText.textContent = 'Generate Shadow Lamp';
+        generateBtnText.textContent = 'Сгенерировать лампу';
       }
     });
 
@@ -1070,7 +1458,7 @@
       if (!currentRunId) return;
       const name = promoteName.value.trim();
       if (!name) {
-        showBanner('Enter a production name before promoting.', 'err');
+        showBanner('Введите имя релиза перед сохранением в продакшен.', 'err');
         return;
       }
       promoteBtn.disabled = true;
@@ -1081,11 +1469,11 @@
         );
         const payload = await res.json();
         if (!res.ok) {
-          throw new Error(payload.detail || `Promotion failed (${res.status})`);
+          throw new Error(payload.detail || `Ошибка сохранения (${res.status})`);
         }
-        showBanner(`Promoted run ${currentRunId} to production/${name}/`, 'ok');
+        showBanner(`Сборка ${currentRunId} сохранена в production/${name}/`, 'ok');
       } catch (err) {
-        showBanner(`Promotion failed: ${err?.message || err}`, 'err');
+        showBanner(`Ошибка сохранения: ${err?.message || err}`, 'err');
       } finally {
         promoteBtn.disabled = false;
       }
@@ -1093,23 +1481,44 @@
 
     const lampTypeSelect = document.getElementById('lampType');
     const wallSectorFields = document.getElementById('wallSectorFields');
+    const wallDistanceField = document.getElementById('wallDistanceField');
+    const repeatCountField = document.getElementById('repeatCountField');
     function syncWallSectorUI() {
-      const isWall = lampTypeSelect.value === 'wall_mount';
-      wallSectorFields.style.display = isWall ? 'block' : 'none';
+      const lt = lampTypeSelect.value;
+      const isAnyWall = lt === 'wall_mount' || lt === 'wall_box' || lt === 'wall_round';
+      wallSectorFields.style.display = lt === 'wall_mount' ? 'block' : 'none';
+      wallDistanceField.style.display = isAnyWall ? 'none' : 'flex';
+      repeatCountField.style.display = (lt === 'wall_box' || lt === 'wall_round') ? 'none' : 'flex';
+      drawComposer();
     }
     lampTypeSelect.addEventListener('change', () => {
-      syncWallSectorUI();
+      const lt = lampTypeSelect.value;
       const projInput = document.getElementById('projectionWidth');
+      const heightInput = document.getElementById('totalHeight');
       const ledSelect = document.getElementById('ledPreset');
-      if (lampTypeSelect.value === 'wall_mount') {
-        projInput.value = '460';
+      if (lt === 'wall_round' || lt === 'wall_box') {
+        projInput.value = '950';
+        heightInput.value = '46';
+        document.getElementById('polarity').value = 'dark_shadow';
         if ([...ledSelect.options].some((o) => o.value === 'point_led_5mm')) {
           ledSelect.value = 'point_led_5mm';
         }
-      } else if (projInput.value === '460' || projInput.value === '420') {
+      } else if (lt === 'wall_mount') {
+        projInput.value = '500';
+        heightInput.value = '50';
+        if ([...ledSelect.options].some((o) => o.value === 'point_led_5mm')) {
+          ledSelect.value = 'point_led_5mm';
+        }
+      } else {
         projInput.value = '220';
+        heightInput.value = '96';
       }
+      syncWallSectorUI();
     });
+    document.getElementById('projectionWidth').addEventListener('input', drawComposer);
+    document.getElementById('lampDiameter').addEventListener('input', drawComposer);
+    document.getElementById('totalHeight').addEventListener('input', drawComposer);
+    document.getElementById('wallThickness').addEventListener('input', drawComposer);
 
     loadPresets().then(syncWallSectorUI);
     initThree();

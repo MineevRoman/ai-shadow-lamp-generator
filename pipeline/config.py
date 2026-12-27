@@ -57,12 +57,17 @@ class SilhouetteConfig(BaseModel):
     min_bridge_width_mm: float = Field(default=1.4, ge=1.2, le=5.0)
     min_feature_area_mm2: float = Field(default=1.2, ge=0.4, le=25.0)
     simplify_tolerance_mm: float = Field(default=0.12, ge=0.02, le=1.0)
+    lamp_center_x: float = Field(default=0.5, ge=0.05, le=0.95)
+    lamp_center_y: float = Field(default=0.5, ge=0.05, le=0.95)
+    subject_scale: float = Field(default=1.0, ge=0.35, le=2.0)
+    no_bridges: bool = False
+    seam_stitch_px: int = Field(default=0, ge=0, le=24)
 
 
 class LampGeometryConfig(BaseModel):
     """Physical and optical parameters for lamp shade and LED base generation."""
 
-    lamp_type: Literal["cylinder", "box", "wall_mount"] = "cylinder"
+    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round"] = "cylinder"
     assembly_mode: Literal["split-parts", "single-body"] = "split-parts"
     led_preset: str = "led_tealight_38mm"
     inner_radius_mm: float = Field(default=36.0, ge=22.0, le=120.0)
@@ -103,7 +108,33 @@ class LampGeometryConfig(BaseModel):
 
     @property
     def front_cap_thickness_mm(self) -> float:
-        return 2.4 if self.lamp_type == "wall_mount" else 0.0
+        return 2.4 if self.lamp_type in ("wall_mount", "wall_box", "wall_round") else 0.0
+
+    @property
+    def wall_box_inner_half_x_mm(self) -> float:
+        return self.inner_radius_mm
+
+    @property
+    def wall_box_inner_half_y_mm(self) -> float:
+        return self.inner_radius_mm * 1.25
+
+    @property
+    def wall_box_outer_half_x_mm(self) -> float:
+        return self.wall_box_inner_half_x_mm + self.wall_thickness_mm
+
+    @property
+    def wall_box_outer_half_y_mm(self) -> float:
+        return self.wall_box_inner_half_y_mm + self.wall_thickness_mm
+
+    @property
+    def wall_box_inner_shadow_half_x_mm(self) -> float:
+        denom = max(1.0, self.led_z_mm - (self.bottom_collar_height_mm + 1.0))
+        return self.wall_box_outer_half_x_mm * self.led_z_mm / denom
+
+    @property
+    def wall_box_inner_shadow_half_y_mm(self) -> float:
+        denom = max(1.0, self.led_z_mm - (self.bottom_collar_height_mm + 1.0))
+        return self.wall_box_outer_half_y_mm * self.led_z_mm / denom
 
     @property
     def wall_mount_plate_height_mm(self) -> float:
@@ -138,9 +169,16 @@ class LampGeometryConfig(BaseModel):
     @property
     def wall_window_scale(self) -> float:
         """Ratio mapping projection-wall millimeters to lamp-outer-wall millimeters."""
-        if self.lamp_type == "wall_mount":
+        if self.lamp_type in ("wall_mount", "wall_round"):
             r_in = self.wall_mount_inner_halo_radius_mm
-            r_out = max(r_in + 10.0, (self.projection_width_mm / 2.0) * 0.84)
+            r_out = max(r_in + 10.0, (self.projection_width_mm / 2.0) * 0.88)
+            r_mid = 0.5 * (r_in + r_out)
+            return self.outer_radius_mm / r_mid
+        if self.lamp_type == "wall_box":
+            r_in = max(
+                self.wall_box_inner_shadow_half_x_mm, self.wall_box_inner_shadow_half_y_mm
+            )
+            r_out = max(r_in + 10.0, (self.projection_width_mm / 2.0) * 0.90)
             r_mid = 0.5 * (r_in + r_out)
             return self.outer_radius_mm / r_mid
         return self.outer_radius_mm / self.wall_distance_mm
@@ -173,7 +211,33 @@ class LampGeometryConfig(BaseModel):
                 "total_height_mm is too small for bottom_collar_height_mm + top_rim_height_mm"
             )
 
-        if self.lamp_type == "wall_mount":
+        if self.lamp_type in ("wall_box", "wall_round"):
+            if self.led_z_mm < self.bottom_collar_height_mm + 12.0:
+                raise ValueError(
+                    f"{self.lamp_type} requires led_z_mm ({self.led_z_mm}) >= "
+                    f"bottom_collar_height_mm + 12.0 ({self.bottom_collar_height_mm + 12.0})"
+                )
+            front_clearance = (self.total_height_mm - self.front_cap_thickness_mm) - self.led_z_mm
+            if front_clearance < 10.0:
+                raise ValueError(
+                    f"Thermal clearance to front glare-shield cap ({front_clearance:.1f} mm) "
+                    "must be >= 10.0 mm"
+                )
+            r_inner_box = (
+                self.wall_mount_inner_halo_radius_mm
+                if self.lamp_type == "wall_round"
+                else max(
+                    self.wall_box_inner_shadow_half_x_mm, self.wall_box_inner_shadow_half_y_mm
+                )
+            )
+            r_outer_box = (self.projection_width_mm / 2.0) * 0.90
+            if r_outer_box < r_inner_box + 20.0:
+                min_proj_w = ((r_inner_box + 20.0) / 0.90) * 2.0
+                raise ValueError(
+                    f"projection_width_mm ({self.projection_width_mm:.1f} mm) is too small for "
+                    f"{self.lamp_type} projection (requires >= {min_proj_w:.1f} mm)"
+                )
+        elif self.lamp_type == "wall_mount":
             if self.led_z_mm < self.bottom_collar_height_mm + 16.0:
                 raise ValueError(
                     f"wall_mount requires led_z_mm ({self.led_z_mm}) >= "
@@ -194,6 +258,11 @@ class LampGeometryConfig(BaseModel):
                 raise ValueError(
                     "wall_sector_mapping='planar' requires wall_sector_angle_deg <= 160 deg; "
                     "use 'arc' or 'auto' for wider sectors"
+                )
+            if self.repeat_count > 1 and self.repeat_count * self.wall_sector_angle_deg > 345.0:
+                raise ValueError(
+                    f"repeat_count={self.repeat_count} overlaps wall_mount angular sectors "
+                    f"({self.repeat_count * self.wall_sector_angle_deg:.1f} deg > 345 deg)"
                 )
             r_outer_halo = (self.projection_width_mm / 2.0) * 0.84
             if r_outer_halo < r_inner_halo + 20.0:

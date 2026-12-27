@@ -1,0 +1,37 @@
+{
+  "name": "wall_samurai_round",
+  "promoted_from_run_id": "wall-samurai-round",
+  "promoted_at": "2026-12-27T15:39:42.050657+00:00",
+  "deliverables": [
+    "shade.stl",
+    "base.stl",
+    "lamp_assembly.3mf",
+    "shadow_preview.png",
+    "mask_bridged.png",
+    "unfolded_stencil.svg"
+  ],
+  "metrics": {
+    "stencil_iou": 0.9263,
+    "target_iou": 0.9177,
+    "mirrored_target_iou": 0.8856,
+    "min_stencil_iou": 0.92,
+    "penumbra_mm": 14.2,
+    "initial_islands": 1,
+    "bridges_added": 1,
+    "remaining_islands": 0,
+    "removed_pinholes": 5,
+    "removed_specks": 0,
+    "polygon_count": 50,
+    "all_meshes_watertight": true,
+    "all_single_component": true,
+    "passed_optical_gate": true
+  },
+  "sha256": {
+    "shade.stl": "5bb04d009763ed3ce9216817eb8630ce4e4ff6b0865cb5291240226c5b2fa24a",
+    "base.stl": "24a21c56ec5746afb1c77571c9bbc591771249a641cc135cf6d9772ae1c76bc7",
+    "lamp_assembly.3mf": "a65ed3d0557fae309c95f1c416ecd2752b96d66afa4e585d1523e38bfcc49b64",
+    "shadow_preview.png": "e487893a61fdeab9dca7438aef1f9ee4bbd6c3a2f16ac7e8c3f7cc3c8b0b939a",
+    "mask_bridged.png": "58a9be3c5e622a2c9de7e1786f36309a23d4ff4170b8cf67d70027354feda96b",
+    "unfolded_stencil.svg": "70edac996a363186df3a22a91ec6547eb88e6ea931a430a2321a2e04e2aa9e0c"
+  }
+}

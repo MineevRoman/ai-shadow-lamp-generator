@@ -225,6 +225,7 @@ def extract_silhouette(
     image_path: Path | str,
     cfg: SilhouetteConfig,
     inner_hole_ratio: float = 0.0,
+    inner_rect_ratio: tuple[float, float] | None = None,
     sector_angle_deg: float = 360.0,
     sector_center_deg: float = 90.0,
     sector_mapping: Literal["planar", "arc", "canvas"] = "canvas",
@@ -286,7 +287,20 @@ def extract_silhouette(
         )
 
     margin_px = max(3, int(round(size * cfg.window_margin_ratio)))
-    if inner_hole_ratio > 0.0:
+    if inner_rect_ratio is not None:
+        yy, xx = np.ogrid[:size, :size]
+        center = (size - 1) / 2.0
+        x_px = np.abs(xx - center)
+        y_px = np.abs(center - yy)
+        rx_px = size * 0.5 * inner_rect_ratio[0]
+        ry_px = size * 0.5 * inner_rect_ratio[1]
+        in_outer = np.zeros((size, size), dtype=bool)
+        in_outer[margin_px : size - margin_px, margin_px : size - margin_px] = True
+        in_inner_box = (x_px <= rx_px) & (y_px <= ry_px)
+        window_mask = in_outer & (~in_inner_box)
+        r_outer_px = 0.0
+        r_inner_px = 0.0
+    elif inner_hole_ratio > 0.0:
         yy, xx = np.ogrid[:size, :size]
         center = (size - 1) / 2.0
         x_px = xx - center
@@ -321,10 +335,41 @@ def extract_silhouette(
     else:
         subject_margin = (
             min(0.35, cfg.window_margin_ratio + 0.05)
-            if cfg.polarity == "dark_shadow"
+            if (cfg.polarity == "dark_shadow" and inner_rect_ratio is None)
             else cfg.window_margin_ratio
         )
-        subject_mask, _ = _fit_subject_in_window(subject_raw, subject_margin)
+        has_custom_placement = (
+            abs(cfg.lamp_center_x - 0.5) > 1e-4
+            or abs(cfg.lamp_center_y - 0.5) > 1e-4
+            or abs(cfg.subject_scale - 1.0) > 1e-4
+        )
+        if has_custom_placement:
+            # Place (lamp_center_x, lamp_center_y) at canvas center (size/2, size/2)
+            base_w = max(1, int(round(size * (1.0 - 2.0 * subject_margin) * cfg.subject_scale)))
+            resized = (
+                Image.fromarray(subject_raw.astype(np.uint8) * 255, mode="L").resize(
+                    (base_w, base_w), Image.Resampling.NEAREST
+                )
+            )
+            arr_res = np.asarray(resized, dtype=np.uint8) > 127
+            cx_src = int(round(cfg.lamp_center_x * base_w))
+            cy_src = int(round(cfg.lamp_center_y * base_w))
+            ox = (size // 2) - cx_src
+            oy = (size // 2) - cy_src
+            subject_mask = np.zeros((size, size), dtype=bool)
+            dx0 = max(0, ox)
+            dy0 = max(0, oy)
+            dx1 = min(size, ox + base_w)
+            dy1 = min(size, oy + base_w)
+            sx0 = dx0 - ox
+            sy0 = dy0 - oy
+            if dx1 > dx0 and dy1 > dy0:
+                subject_mask[dy0:dy1, dx0:dx1] = arr_res[
+                    sy0 : sy0 + (dy1 - dy0),
+                    sx0 : sx0 + (dx1 - dx0),
+                ]
+        else:
+            subject_mask, _ = _fit_subject_in_window(subject_raw, subject_margin)
 
     if cfg.polarity == "light_silhouette":
         # Subject becomes open cutout (0); surrounding wall stays solid plastic (1).

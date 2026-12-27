@@ -14,6 +14,7 @@ from pipeline.geometry.enclosure import build_led_base
 from pipeline.geometry.manifold_ops import boolean_union_many
 from pipeline.geometry.shade_cylinder import build_cylinder_shade
 from pipeline.geometry.shade_panels import build_box_shade
+from pipeline.geometry.shade_wall_box import build_wall_box_shade, build_wall_round_shade
 from pipeline.geometry.shade_wall_mount import build_wall_mount_shade
 from pipeline.silhouette.connectivity import ConnectivityResult, repair_connectivity
 from pipeline.silhouette.segmenter import SegmentationResult, extract_silhouette
@@ -42,7 +43,27 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
     sil_cfg = config.silhouette
     geo_cfg = config.geometry
 
-    if geo_cfg.lamp_type == "wall_mount":
+    if geo_cfg.lamp_type == "wall_box":
+        half_proj = geo_cfg.projection_width_mm / 2.0
+        inner_rect_ratio = (
+            geo_cfg.wall_box_inner_shadow_half_x_mm / half_proj,
+            geo_cfg.wall_box_inner_shadow_half_y_mm / half_proj,
+        )
+        seg = extract_silhouette(
+            image_path,
+            sil_cfg,
+            inner_rect_ratio=inner_rect_ratio,
+        )
+    elif geo_cfg.lamp_type == "wall_round":
+        inner_hole_ratio = geo_cfg.wall_mount_inner_halo_radius_mm / (
+            geo_cfg.projection_width_mm / 2.0
+        )
+        seg = extract_silhouette(
+            image_path,
+            sil_cfg,
+            inner_hole_ratio=inner_hole_ratio,
+        )
+    elif geo_cfg.lamp_type == "wall_mount":
         mapping_mode = geo_cfg.resolved_wall_sector_mapping
         inner_r_mm = (
             geo_cfg.wall_mount_inner_halo_radius_mm
@@ -70,6 +91,8 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         wall_px_mm=wall_px_mm,
         min_bridge_width_mm=sil_cfg.min_bridge_width_mm,
         min_feature_area_mm2=sil_cfg.min_feature_area_mm2,
+        no_bridges=sil_cfg.no_bridges,
+        seam_stitch_px=sil_cfg.seam_stitch_px,
     )
 
     simplify_wall_mm = sil_cfg.simplify_tolerance_mm / geo_cfg.wall_window_scale
@@ -94,6 +117,12 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         shade_print = shade_world.copy()
         shade_print.apply_translation([0.0, 0.0, -shade_z_offset])
         print_to_world = trimesh.transformations.translation_matrix([0.0, 0.0, shade_z_offset])
+    elif geo_cfg.lamp_type == "wall_box":
+        shade_world, shade_print, print_to_world = build_wall_box_shade(polygons, geo_cfg)
+        shade_z_offset = float(shade_world.bounds[0, 2])
+    elif geo_cfg.lamp_type == "wall_round":
+        shade_world, shade_print, print_to_world = build_wall_round_shade(polygons, geo_cfg)
+        shade_z_offset = float(shade_world.bounds[0, 2])
     else:
         shade_world, shade_print, print_to_world = build_wall_mount_shade(polygons, geo_cfg)
         shade_z_offset = float(shade_world.bounds[0, 2])

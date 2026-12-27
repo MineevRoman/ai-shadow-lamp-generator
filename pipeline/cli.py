@@ -93,7 +93,9 @@ def cmd_extract(
 @app.command("build")
 def cmd_build(
     image: Path = typer.Argument(..., exists=True, readable=True, help="Input photo or silhouette"),
-    lamp_type: Literal["cylinder", "box", "wall_mount"] = typer.Option("cylinder"),
+    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round"] = typer.Option(
+        "cylinder"
+    ),
     assembly_mode: Literal["split-parts", "single-body"] = typer.Option("split-parts"),
     polarity: Literal["light_silhouette", "dark_shadow"] = typer.Option("light_silhouette"),
     led_preset: str = typer.Option("led_tealight_38mm"),
@@ -111,28 +113,67 @@ def cmd_build(
         "auto", help="Picture mapping inside wall_mount sector"
     ),
     repeat_count: int = typer.Option(1, min=1, max=4),
+    total_height_mm: float | None = typer.Option(None, min=45.0, max=250.0),
+    led_z_mm: float | None = typer.Option(None, min=15.0, max=220.0),
+    inner_radius_mm: float | None = typer.Option(None, min=22.0, max=120.0),
+    lamp_center_x: float = typer.Option(0.5, min=0.05, max=0.95),
+    lamp_center_y: float = typer.Option(0.5, min=0.05, max=0.95),
+    subject_scale: float = typer.Option(1.0, min=0.35, max=2.0),
+    no_bridges: bool = typer.Option(False, help="Drop detached islands instead of bridging"),
+    seam_stitch_px: int = typer.Option(0, min=0, max=24, help="Stitch narrow gaps (px)"),
     invert: bool = typer.Option(False),
     run_id: str | None = typer.Option(None, help="Output folder name under outputs/"),
 ) -> None:
     """Run full pipeline: silhouette -> ray frustums -> CAD base -> validate -> export."""
+    sil_kwargs: dict[str, object] = {
+        "ai_mode": ai_mode,
+        "polarity": polarity,
+        "invert": invert,
+        "lamp_center_x": lamp_center_x,
+        "lamp_center_y": lamp_center_y,
+        "subject_scale": subject_scale,
+        "no_bridges": no_bridges,
+        "seam_stitch_px": seam_stitch_px,
+    }
+    geo_kwargs: dict[str, object] = {
+        "lamp_type": lamp_type,
+        "assembly_mode": assembly_mode,
+        "led_preset": led_preset,
+        "wall_thickness_mm": wall_thickness_mm,
+        "projection_width_mm": projection_width_mm,
+        "wall_distance_mm": wall_distance_mm,
+        "wall_sector_angle_deg": sector_angle_deg,
+        "wall_sector_center_deg": sector_center_deg,
+        "wall_sector_mapping": sector_mapping,
+        "repeat_count": repeat_count,
+    }
+    if lamp_type in ("wall_box", "wall_round"):
+        sil_kwargs["window_margin_ratio"] = 0.04
+        eff_h = total_height_mm if total_height_mm is not None else 46.0
+        geo_kwargs["total_height_mm"] = eff_h
+        geo_kwargs["led_z_mm"] = led_z_mm if led_z_mm is not None else max(22.0, eff_h - 14.0)
+        geo_kwargs["inner_radius_mm"] = inner_radius_mm if inner_radius_mm is not None else 32.0
+        geo_kwargs["bottom_collar_height_mm"] = 10.0
+        geo_kwargs["top_rim_height_mm"] = 6.0
+    elif lamp_type == "wall_mount":
+        eff_h = total_height_mm if total_height_mm is not None else 50.0
+        geo_kwargs["total_height_mm"] = eff_h
+        geo_kwargs["led_z_mm"] = led_z_mm if led_z_mm is not None else max(30.0, eff_h - 16.0)
+        geo_kwargs["bottom_collar_height_mm"] = 12.0
+        geo_kwargs["top_rim_height_mm"] = 6.0
+        if inner_radius_mm is not None:
+            geo_kwargs["inner_radius_mm"] = inner_radius_mm
+    else:
+        if total_height_mm is not None:
+            geo_kwargs["total_height_mm"] = total_height_mm
+        if led_z_mm is not None:
+            geo_kwargs["led_z_mm"] = led_z_mm
+        if inner_radius_mm is not None:
+            geo_kwargs["inner_radius_mm"] = inner_radius_mm
+
     cfg = PipelineConfig(
-        silhouette=SilhouetteConfig(
-            ai_mode=ai_mode,
-            polarity=polarity,
-            invert=invert,
-        ),
-        geometry=LampGeometryConfig(
-            lamp_type=lamp_type,
-            assembly_mode=assembly_mode,
-            led_preset=led_preset,
-            wall_thickness_mm=wall_thickness_mm,
-            projection_width_mm=projection_width_mm,
-            wall_distance_mm=wall_distance_mm,
-            wall_sector_angle_deg=sector_angle_deg,
-            wall_sector_center_deg=sector_center_deg,
-            wall_sector_mapping=sector_mapping,
-            repeat_count=repeat_count,
-        ),
+        silhouette=SilhouetteConfig(**sil_kwargs),
+        geometry=LampGeometryConfig(**geo_kwargs),
     )
     artifacts = build_lamp(image, cfg)
     run_dir, report = export_run(artifacts, run_id=run_id)

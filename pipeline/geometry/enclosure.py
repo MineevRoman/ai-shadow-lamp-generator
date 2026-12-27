@@ -184,6 +184,279 @@ def build_wall_mount_base(cfg: LampGeometryConfig) -> trimesh.Trimesh:
     return mesh
 
 
+def build_wall_box_base(cfg: LampGeometryConfig) -> trimesh.Trimesh:
+    """Build a flush internal rectangular backplate (zero external flange) for wall_box."""
+    preset = get_led_preset(cfg.led_preset)
+    plate_h = cfg.wall_mount_plate_height_mm
+    clear = cfg.clearance_mm if cfg.assembly_mode == "split-parts" else -0.4
+    base_w = 2.0 * (cfg.wall_box_inner_half_x_mm - clear)
+    base_h_y = 2.0 * (cfg.wall_box_inner_half_y_mm - clear)
+
+    pedestal_outer_r = preset.pocket_diameter_mm / 2.0 + 2.0
+    target_pedestal_top = (
+        cfg.led_z_mm - preset.emitter_offset_from_bottom_mm + preset.pocket_depth_mm
+    )
+    min_pedestal_top = plate_h + preset.pocket_depth_mm + 2.0
+    pedestal_top_z = max(target_pedestal_top, min_pedestal_top)
+    pedestal_h = pedestal_top_z - plate_h
+
+    keyhole_y = base_h_y / 2.0 - 11.0
+    side_hole_x = base_w / 2.0 - 9.0
+
+    with BuildPart() as part:
+        # 1. Flush internal backplate (fits strictly inside the rectangular box shade)
+        Box(
+            base_w,
+            base_h_y,
+            plate_h,
+            align=(Align.CENTER, Align.CENTER, Align.MIN),
+        )
+
+        # 1b. Internal retention rim (9.5 mm total height) with top (+Y) orientation keyway
+        if cfg.assembly_mode == "split-parts":
+            rim_h = 4.5
+            rim_t = 2.4
+            with Locations((0.0, 0.0, plate_h)):
+                Box(
+                    base_w,
+                    base_h_y,
+                    rim_h,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.ADD,
+                )
+                Box(
+                    base_w - 2.0 * rim_t,
+                    base_h_y - 2.0 * rim_t,
+                    rim_h + 0.5,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            # Keyway slot at top (+Y) for the shade's internal alignment rib
+            with Locations((0.0, base_h_y / 2.0 - 0.8, -0.1)):
+                Box(
+                    4.8,
+                    3.2,
+                    plate_h + rim_h + 0.5,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+
+        # 2. Central LED pedestal rising from backplate
+        with Locations((0.0, 0.0, plate_h)):
+            Cylinder(
+                radius=pedestal_outer_r,
+                height=pedestal_h,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+            )
+
+        # 3. Recessed LED pocket at top of pedestal
+        pocket_z = pedestal_top_z - preset.pocket_depth_mm
+        with Locations((0.0, 0.0, pocket_z)):
+            Cylinder(
+                radius=preset.pocket_diameter_mm / 2.0,
+                height=preset.pocket_depth_mm + 1.0,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 4. Central vertical wire conduit connecting LED pocket down to rear cable channel
+        with Locations((0.0, 0.0, 0.0)):
+            Cylinder(
+                radius=2.1,
+                height=pocket_z + 1.0,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 5. Downward (-Y) rear cable channel flush against wall face Z in [0, 2.4]
+        slot_len = base_h_y / 2.0 + 2.0
+        with Locations((0.0, -slot_len / 2.0, -0.1)):
+            Box(
+                4.8,
+                slot_len,
+                2.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 6. Internal top (+Y) keyhole hanger slot
+        if keyhole_y > pedestal_outer_r + 6.5:
+            with Locations((0.0, keyhole_y - 1.4, -0.1)):
+                Cylinder(
+                    radius=3.5,
+                    height=plate_h + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, keyhole_y + 1.0, -0.1)):
+                Box(
+                    4.0,
+                    4.8,
+                    plate_h + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, keyhole_y + 0.5, -0.1)):
+                Box(
+                    7.4,
+                    6.2,
+                    2.3,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+
+        # 7. Internal left & right countersunk M4 mounting holes
+        if side_hole_x > pedestal_outer_r + 5.5:
+            for sx in (-side_hole_x, side_hole_x):
+                with Locations((sx, 0.0, -0.1)):
+                    Cylinder(
+                        radius=2.2,
+                        height=plate_h + 0.4,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
+                with Locations((sx, 0.0, plate_h - 2.0)):
+                    Cylinder(
+                        radius=4.0,
+                        height=2.2,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        stl_path = Path(tmpdir) / "wall_box_base.stl"
+        export_stl(part.part, str(stl_path), tolerance=0.05, angular_tolerance=0.1)
+        loaded = trimesh.load_mesh(stl_path, file_type="stl")
+
+    mesh = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    mesh.apply_translation([0.0, 0.0, -float(mesh.bounds[0, 2])])
+    return mesh
+
+
+def build_wall_round_base(cfg: LampGeometryConfig) -> trimesh.Trimesh:
+    """Build a flush internal round backplate (zero external flange) for wall_round."""
+    preset = get_led_preset(cfg.led_preset)
+    plate_h = cfg.wall_mount_plate_height_mm
+    clear = cfg.clearance_mm if cfg.assembly_mode == "split-parts" else -0.4
+    base_r = cfg.inner_radius_mm - clear
+
+    pedestal_outer_r = preset.pocket_diameter_mm / 2.0 + 2.0
+    target_pedestal_top = (
+        cfg.led_z_mm - preset.emitter_offset_from_bottom_mm + preset.pocket_depth_mm
+    )
+    min_pedestal_top = plate_h + preset.pocket_depth_mm + 2.0
+    pedestal_top_z = max(target_pedestal_top, min_pedestal_top)
+    pedestal_h = pedestal_top_z - plate_h
+
+    keyhole_y = base_r - 10.5
+    side_hole_x = base_r - 8.5
+
+    with BuildPart() as part:
+        rim_h = 4.5 if cfg.assembly_mode == "split-parts" else 0.0
+        rim_t = 2.4
+        Cylinder(
+            radius=base_r,
+            height=plate_h + rim_h,
+            align=(Align.CENTER, Align.CENTER, Align.MIN),
+        )
+        # Carve interior of retention ring + top (+Y) keyway slot cleanly
+        if cfg.assembly_mode == "split-parts":
+            with Locations((0.0, 0.0, plate_h)):
+                Cylinder(
+                    radius=base_r - rim_t,
+                    height=rim_h + 0.5,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, base_r, plate_h - 0.1)):
+                Box(
+                    4.4,
+                    4.0,
+                    rim_h + 0.6,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+        with Locations((0.0, 0.0, plate_h)):
+            Cylinder(
+                radius=pedestal_outer_r,
+                height=pedestal_h,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+            )
+        pocket_z = pedestal_top_z - preset.pocket_depth_mm
+        with Locations((0.0, 0.0, pocket_z)):
+            Cylinder(
+                radius=preset.pocket_diameter_mm / 2.0,
+                height=preset.pocket_depth_mm + 1.0,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((0.0, 0.0, 0.0)):
+            Cylinder(
+                radius=2.1,
+                height=pocket_z + 1.0,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        slot_len = base_r + 2.0
+        with Locations((0.0, -slot_len / 2.0, -0.1)):
+            Box(
+                4.8,
+                slot_len,
+                2.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        if keyhole_y > pedestal_outer_r + 6.5:
+            with Locations((0.0, keyhole_y - 1.4, -0.1)):
+                Cylinder(
+                    radius=3.5,
+                    height=plate_h + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, keyhole_y + 1.0, -0.1)):
+                Box(
+                    4.0,
+                    4.8,
+                    plate_h + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, keyhole_y + 0.5, -0.1)):
+                Box(
+                    7.4,
+                    6.2,
+                    2.3,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+        if side_hole_x > pedestal_outer_r + 5.5:
+            for sx in (-side_hole_x, side_hole_x):
+                with Locations((sx, 0.0, -0.1)):
+                    Cylinder(
+                        radius=2.2,
+                        height=plate_h + 0.4,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
+                with Locations((sx, 0.0, plate_h - 2.0)):
+                    Cylinder(
+                        radius=4.0,
+                        height=2.2,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        stl_path = Path(tmpdir) / "wall_round_base.stl"
+        export_stl(part.part, str(stl_path), tolerance=0.05, angular_tolerance=0.1)
+        loaded = trimesh.load_mesh(stl_path, file_type="stl")
+
+    mesh = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    mesh.apply_translation([0.0, 0.0, -float(mesh.bounds[0, 2])])
+    return mesh
+
+
 def build_led_base(cfg: LampGeometryConfig) -> trimesh.Trimesh:
     """Build the precision LED base resting flat at Z = 0 using build123d.
 
@@ -196,6 +469,10 @@ def build_led_base(cfg: LampGeometryConfig) -> trimesh.Trimesh:
     """
     if cfg.lamp_type == "wall_mount":
         return build_wall_mount_base(cfg)
+    if cfg.lamp_type == "wall_box":
+        return build_wall_box_base(cfg)
+    if cfg.lamp_type == "wall_round":
+        return build_wall_round_base(cfg)
     preset = get_led_preset(cfg.led_preset)
     base_h = cfg.base_plate_height_mm
     groove_depth = cfg.shade_groove_depth_mm

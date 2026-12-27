@@ -141,6 +141,22 @@ def _rasterize_from_point(
     return lit
 
 
+def _repeat_mask_around_center(mask: np.ndarray, repeat_count: int) -> np.ndarray:
+    """Rotate-union a 2D wall-mount mask evenly around the image center."""
+    if repeat_count <= 1:
+        return mask
+    h, w = mask.shape[:2]
+    center = ((w - 1) / 2.0, (h - 1) / 2.0)
+    out = mask.astype(bool).copy()
+    src_u8 = mask.astype(np.uint8)
+    for idx in range(1, repeat_count):
+        angle_deg = 360.0 * idx / repeat_count
+        mat = cv2.getRotationMatrix2D(center, angle_deg, 1.0)
+        rot = cv2.warpAffine(src_u8, mat, (w, h), flags=cv2.INTER_NEAREST, borderValue=0)
+        out |= rot > 0
+    return out.astype(mask.dtype)
+
+
 def simulate_wall_shadow(
     shade_mesh_world: trimesh.Trimesh,
     led_z_mm: float,
@@ -151,6 +167,7 @@ def simulate_wall_shadow(
     window_mask: np.ndarray,
     polarity: str = "light_silhouette",
     wall_mount: bool = False,
+    repeat_count: int = 1,
 ) -> ShadowSimResult:
     """Project shade geometry onto wall plane and measure Shadow IoU metrics."""
     resolution = repaired_solid_mask.shape[0]
@@ -164,20 +181,32 @@ def simulate_wall_shadow(
         resolution=resolution,
         wall_mount=wall_mount,
     )
+    eff_window = (
+        _repeat_mask_around_center(window_mask, repeat_count)
+        if (wall_mount and repeat_count > 1)
+        else window_mask
+    )
     if wall_mount:
         lit_mask = lit_mask.copy()
-        lit_mask[~window_mask] = 0
+        lit_mask[~eff_window] = 0
 
     if polarity == "light_silhouette":
         sim_sig = lit_mask > 0
         stencil_sig = repaired_solid_mask == 0
         target_sig = raw_solid_mask == 0
+        if wall_mount and repeat_count > 1:
+            stencil_sig = _repeat_mask_around_center(stencil_sig, repeat_count)
+            target_sig = _repeat_mask_around_center(target_sig, repeat_count)
         roi = None
     else:
         sim_sig = lit_mask == 0
         stencil_sig = repaired_solid_mask == 1
         target_sig = raw_solid_mask == 1
-        roi = window_mask
+        if wall_mount and repeat_count > 1:
+            # In dark_shadow, union open cutouts across repeats then invert
+            stencil_sig = ~_repeat_mask_around_center(repaired_solid_mask == 0, repeat_count)
+            target_sig = ~_repeat_mask_around_center(raw_solid_mask == 0, repeat_count)
+        roi = eff_window
 
     stencil_iou = compute_iou(sim_sig, stencil_sig, roi_mask=roi)
     target_iou = compute_iou(sim_sig, target_sig, roi_mask=roi)
@@ -201,6 +230,7 @@ def render_soft_shadow_preview(
     samples: int = 9,
     wall_mount: bool = False,
     window_mask: np.ndarray | None = None,
+    repeat_count: int = 1,
 ) -> np.ndarray:
     """Render a realistic warm-LED wall shadow preview modeling finite emitter penumbra."""
     triangles = np.asarray(shade_mesh_world.triangles, dtype=np.float64)
@@ -215,11 +245,16 @@ def render_soft_shadow_preview(
     accum = np.zeros((resolution, resolution), dtype=np.float32)
     wm_resized: np.ndarray | None = None
     if wall_mount and window_mask is not None:
+        eff_wm = (
+            _repeat_mask_around_center(window_mask, repeat_count)
+            if repeat_count > 1
+            else window_mask
+        )
         wm_resized = (
-            window_mask
-            if window_mask.shape[0] == resolution
+            eff_wm
+            if eff_wm.shape[0] == resolution
             else cv2.resize(
-                window_mask.astype(np.uint8),
+                eff_wm.astype(np.uint8),
                 (resolution, resolution),
                 interpolation=cv2.INTER_NEAREST,
             )
