@@ -1,0 +1,239 @@
+"""Strict STL/3MF/SVG/PNG artifact writers and SHA-256 run reporting."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+import trimesh
+from PIL import Image
+from shapely.geometry import Polygon
+
+from pipeline.config import OUTPUTS_DIR, get_led_preset
+from pipeline.geometry.builder import BuildArtifacts
+from pipeline.geometry.optics import compute_penumbra_mm
+from pipeline.validation.mesh_checks import validate_mesh
+from pipeline.validation.shadow_sim import (
+    render_soft_shadow_preview,
+    simulate_wall_shadow,
+)
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _write_bridged_mask_png(
+    solid_mask: np.ndarray,
+    bridges_mask: np.ndarray,
+    out_path: Path,
+) -> None:
+    """Save visual mask preview: solid=dark slate, cutouts=warm white, bridges=orange."""
+    rgb = np.zeros((*solid_mask.shape, 3), dtype=np.uint8)
+    rgb[solid_mask == 1] = (28, 34, 44)
+    rgb[solid_mask == 0] = (245, 240, 228)
+    rgb[bridges_mask == 1] = (255, 107, 53)
+    Image.fromarray(rgb, mode="RGB").save(out_path)
+
+
+def _write_unfolded_svg(
+    polygons: list[Polygon],
+    proj_width_mm: float,
+    out_path: Path,
+) -> None:
+    """Write 2D projection-wall cutout polygons as a clean vector SVG."""
+    half = proj_width_mm / 2.0
+    svg = ET.Element(
+        "svg",
+        {
+            "xmlns": "http://www.w3.org/2000/svg",
+            "viewBox": f"{-half:.3f} {-half:.3f} {proj_width_mm:.3f} {proj_width_mm:.3f}",
+            "width": f"{proj_width_mm:.1f}mm",
+            "height": f"{proj_width_mm:.1f}mm",
+        },
+    )
+    ET.SubElement(
+        svg,
+        "rect",
+        {
+            "x": f"{-half:.3f}",
+            "y": f"{-half:.3f}",
+            "width": f"{proj_width_mm:.3f}",
+            "height": f"{proj_width_mm:.3f}",
+            "fill": "#1c222c",
+        },
+    )
+
+    def _ring_d(coords: list[tuple[float, float]]) -> str:
+        pts = [f"{x:.3f},{y:.3f}" for x, y in coords[:-1]]
+        return f"M {' L '.join(pts)} Z"
+
+    for poly in polygons:
+        parts = [_ring_d(list(poly.exterior.coords))]
+        for interior in poly.interiors:
+            parts.append(_ring_d(list(interior.coords)))
+        ET.SubElement(
+            svg,
+            "path",
+            {
+                "d": " ".join(parts),
+                "fill": "#f5f0e4",
+                "fill-rule": "evenodd",
+            },
+        )
+
+    tree = ET.ElementTree(svg)
+    tree.write(out_path, encoding="utf-8", xml_declaration=True)
+
+
+def export_run(
+    artifacts: BuildArtifacts,
+    run_id: str | None = None,
+    outputs_dir: Path = OUTPUTS_DIR,
+) -> tuple[Path, dict[str, object]]:
+    """Validate geometry strictly, write STL/3MF/SVG/PNG outputs, and verify round-trip IoU."""
+    cfg = artifacts.config
+    geo = cfg.geometry
+    sil = cfg.silhouette
+    preset = get_led_preset(geo.led_preset)
+
+    resolved_id = run_id or datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
+    run_dir = outputs_dir / resolved_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Strict pre-export mesh validation
+    shade_check = validate_mesh(artifacts.shade_mesh_print, name="shade", strict=True)
+    base_check = validate_mesh(artifacts.base_mesh, name="base", strict=True)
+    mesh_reports: dict[str, dict[str, object]] = {
+        "shade": shade_check.to_dict(),
+        "base": base_check.to_dict(),
+    }
+
+    # 2. Export binary STL files
+    shade_stl = run_dir / "shade.stl"
+    base_stl = run_dir / "base.stl"
+    artifacts.shade_mesh_print.export(shade_stl, file_type="stl")
+    artifacts.base_mesh.export(base_stl, file_type="stl")
+
+    exported_files: dict[str, str] = {
+        "shade_stl": "shade.stl",
+        "base_stl": "base.stl",
+    }
+
+    if artifacts.fused_mesh is not None:
+        fused_check = validate_mesh(artifacts.fused_mesh, name="lamp_single_body", strict=True)
+        mesh_reports["lamp_single_body"] = fused_check.to_dict()
+        fused_stl = run_dir / "lamp_single_body.stl"
+        artifacts.fused_mesh.export(fused_stl, file_type="stl")
+        exported_files["lamp_single_body_stl"] = "lamp_single_body.stl"
+
+    # 3. Export multi-object 3MF assembly in world coordinates
+    assembly_3mf = run_dir / "lamp_assembly.3mf"
+    scene = trimesh.Scene()
+    scene.add_geometry(artifacts.base_mesh, node_name="base", geom_name="base")
+    scene.add_geometry(artifacts.shade_mesh_world, node_name="shade", geom_name="shade")
+    scene.export(assembly_3mf, file_type="3mf")
+    exported_files["lamp_assembly_3mf"] = "lamp_assembly.3mf"
+
+    # 4. Round-trip reload exported shade.stl to verify serialized geometry throws accurate shadow
+    reloaded_shade = trimesh.load_mesh(shade_stl, file_type="stl")
+    reloaded_shade.apply_transform(artifacts.shade_print_to_world_matrix)
+    is_wall_mount = geo.lamp_type == "wall_mount"
+
+    sim = simulate_wall_shadow(
+        shade_mesh_world=reloaded_shade,
+        led_z_mm=geo.led_z_mm,
+        wall_distance_mm=geo.wall_distance_mm,
+        proj_width_mm=geo.projection_width_mm,
+        raw_solid_mask=artifacts.segmentation.solid_mask,
+        repaired_solid_mask=artifacts.connectivity.solid_mask,
+        window_mask=artifacts.segmentation.window_mask,
+        polarity=sil.polarity,
+        wall_mount=is_wall_mount,
+    )
+
+    soft_preview = render_soft_shadow_preview(
+        shade_mesh_world=reloaded_shade,
+        led_z_mm=geo.led_z_mm,
+        wall_distance_mm=geo.wall_distance_mm,
+        proj_width_mm=geo.projection_width_mm,
+        emitter_diameter_mm=preset.emitter_diameter_mm,
+        resolution=min(512, sil.canvas_resolution),
+        wall_mount=is_wall_mount,
+        window_mask=artifacts.segmentation.window_mask,
+    )
+
+    # 5. Export visual masks, shadow preview, and vector SVG
+    mask_raw_path = run_dir / "mask_raw.png"
+    mask_bridged_path = run_dir / "mask_bridged.png"
+    shadow_preview_path = run_dir / "shadow_preview.png"
+    svg_path = run_dir / "unfolded_stencil.svg"
+
+    Image.fromarray((artifacts.segmentation.solid_mask * 255).astype(np.uint8), mode="L").save(
+        mask_raw_path
+    )
+    _write_bridged_mask_png(
+        artifacts.connectivity.solid_mask,
+        artifacts.connectivity.bridges_mask,
+        mask_bridged_path,
+    )
+    Image.fromarray(soft_preview, mode="RGB").save(shadow_preview_path)
+    _write_unfolded_svg(artifacts.cutout_polygons, geo.projection_width_mm, svg_path)
+
+    exported_files.update(
+        {
+            "mask_raw_png": "mask_raw.png",
+            "mask_bridged_png": "mask_bridged.png",
+            "shadow_preview_png": "shadow_preview.png",
+            "unfolded_stencil_svg": "unfolded_stencil.svg",
+        }
+    )
+
+    file_hashes = {name: _sha256_file(run_dir / name) for name in exported_files.values()}
+    penumbra_mm = compute_penumbra_mm(
+        emitter_diameter_mm=preset.emitter_diameter_mm,
+        wall_radius_mm=geo.outer_radius_mm,
+        wall_distance_mm=geo.wall_distance_mm,
+    )
+
+    all_watertight = all(bool(r["is_watertight"]) for r in mesh_reports.values())
+    all_single = all(int(r["connected_components"]) == 1 for r in mesh_reports.values())
+
+    report: dict[str, object] = {
+        "run_id": resolved_id,
+        "created_at": datetime.now(tz=UTC).isoformat(),
+        "segmentation_method": artifacts.segmentation.method,
+        "used_ai": artifacts.segmentation.used_ai,
+        "config": cfg.model_dump(),
+        "metrics": {
+            "stencil_iou": sim.stencil_iou,
+            "target_iou": sim.target_iou,
+            "mirrored_target_iou": sim.mirrored_target_iou,
+            "min_stencil_iou": cfg.min_stencil_iou,
+            "penumbra_mm": round(penumbra_mm, 2),
+            "initial_islands": artifacts.connectivity.initial_islands,
+            "bridges_added": artifacts.connectivity.bridges_added,
+            "remaining_islands": artifacts.connectivity.remaining_islands,
+            "removed_pinholes": artifacts.connectivity.removed_pinholes,
+            "removed_specks": artifacts.connectivity.removed_specks,
+            "polygon_count": len(artifacts.cutout_polygons),
+            "all_meshes_watertight": all_watertight,
+            "all_single_component": all_single,
+            "passed_optical_gate": sim.stencil_iou >= cfg.min_stencil_iou,
+        },
+        "meshes": mesh_reports,
+        "files": exported_files,
+        "sha256": file_hashes,
+    }
+
+    report_path = run_dir / "report.json"
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return run_dir, report

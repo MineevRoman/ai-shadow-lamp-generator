@@ -1,0 +1,52 @@
+{
+  "mcpServers": {
+    "print3d": {
+      "command": "uvx",
+      "args": [
+        "--python",
+        "3.12",
+        "--from",
+        "print3d==0.9.1",
+        "print3d",
+        "serve",
+        "--stdio"
+      ],
+      "env": {
+        "PRINT3D_WORKSPACE": "/Users/romanmineev/orca/workspaces/ai-shadow-lamp-generator/cormorant/outputs/.print3d"
+      }
+    },
+    "openscad": {
+      "command": "uvx",
+      "args": [
+        "openscad-mcp"
+      ],
+      "env": {
+        "OPENSCAD_PATH": "/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD"
+      }
+    },
+    "openscad-docker-headless": {
+      "disabled": true,
+      "command": "docker",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "--network",
+        "none",
+        "-v",
+        "/Users/romanmineev/orca/workspaces/ai-shadow-lamp-generator/cormorant/outputs:/data",
+        "openscad-mcp:local"
+      ]
+    },
+    "tripo": {
+      "disabled": true,
+      "command": "uvx",
+      "args": [
+        "tripo-mcp"
+      ],
+      "env": {
+        "TRIPO_API_KEY": "${TRIPO_API_KEY}"
+      }
+    }
+  }
+}

@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Shadow Lamp Generator · silhouette-forge</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #131722;
+      --panel-2: #191f2e;
+      --border: #262f45;
+      --text: #e8ecf5;
+      --muted: #93a0b8;
+      --accent: #f59e0b;
+      --accent-2: #fbbf24;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --warn: #f97316;
+      --warn-soft: rgba(249, 115, 22, 0.14);
+      --err: #ef4444;
+      --err-soft: rgba(239, 68, 68, 0.15);
+      --radius: 12px;
+      --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      min-height: 100vh;
+    }
+
+    @media (max-width: 960px) {
+      .app { grid-template-columns: 1fr; }
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--accent-2);
+      background: var(--accent-soft);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .dropzone {
+      border: 1.5px dashed var(--border);
+      border-radius: var(--radius);
+      background: var(--panel-2);
+      padding: 18px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(245, 158, 11, 0.06);
+    }
+
+    .dropzone input[type="file"] { display: none; }
+
+    .dropzone-preview {
+      max-width: 100%;
+      max-height: 140px;
+      border-radius: 8px;
+      margin-top: 10px;
+      display: none;
+      object-fit: contain;
+      background: #07090d;
+      border: 1px solid var(--border);
+    }
+
+    .dropzone-title {
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .dropzone-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field.full { grid-column: 1 / -1; }
+
+    label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    select, input[type="number"], input[type="text"] {
+      width: 100%;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    select:focus, input[type="number"]:focus, input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 2px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .checkbox-row input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-decoration: none;
+      transition: opacity 0.15s ease, transform 0.08s ease, background 0.15s ease;
+    }
+
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #111318;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-2); }
+
+    .btn-secondary {
+      background: var(--panel-2);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
+
+    .btn-ok {
+      background: var(--ok);
+      color: #08120c;
+    }
+
+    .safety-note {
+      font-size: 11px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+
+    /* Main workspace */
+    .main {
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted);
+    }
+
+    .badge strong { color: var(--text); font-weight: 600; }
+    .badge.ok { background: var(--ok-soft); border-color: rgba(34, 197, 94, 0.35); color: #86efac; }
+    .badge.warn { background: var(--warn-soft); border-color: rgba(249, 115, 22, 0.35); color: #fdba74; }
+    .badge.err { background: var(--err-soft); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+
+    .banner {
+      display: none;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .banner.show { display: block; }
+    .banner.ok { background: var(--ok-soft); border-color: rgba(34, 197, 94, 0.4); color: #bbf7d0; }
+    .banner.err { background: var(--err-soft); border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--panel-2);
+      border-color: var(--border);
+      color: var(--accent-2);
+    }
+
+    .stage-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .dual-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .img-frame {
+      width: 100%;
+      height: 360px;
+      background: #07090d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .img-frame img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    #viewport3d {
+      width: 100%;
+      height: 440px;
+      background: radial-gradient(circle at 50% 35%, #181e2c 0%, #090b10 75%);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .viewport-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 13px;
+      pointer-events: none;
+    }
+
+    .viewport-hint {
+      position: absolute;
+      left: 12px;
+      bottom: 10px;
+      font-size: 11px;
+      font-family: var(--mono);
+      color: var(--muted);
+      background: rgba(11, 13, 18, 0.72);
+      padding: 3px 8px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+
+    .actions-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+
+    .downloads {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .promote-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .promote-group input {
+      width: 180px;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(17, 19, 24, 0.25);
+      border-top-color: #111318;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      display: none;
+    }
+
+    .loading .spinner { display: inline-block; }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>AI Shadow Lamp</h1>
+        <span class="brand-tag">silhouette-forge</span>
+      </div>
+
+      <form id="generateForm">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" name="file" accept="image/*" />
+          <div class="dropzone-title">Drop silhouette or photo</div>
+          <div class="dropzone-sub" id="fileLabel">PNG, JPG, WebP · click or drag &amp; drop</div>
+          <img id="sourcePreview" class="dropzone-preview" alt="Source preview" />
+        </div>
+
+        <div class="field-grid" style="margin-top: 14px;">
+          <div class="field">
+            <label for="lampType">Lamp Type</label>
+            <select id="lampType" name="lamp_type">
+              <option value="cylinder">Cylinder</option>
+              <option value="box">Box</option>
+              <option value="wall_mount">Wall Mount 360° (Настенный)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="assemblyMode">Assembly Mode</label>
+            <select id="assemblyMode" name="assembly_mode">
+              <option value="split-parts">split-parts (0.25 mm fit)</option>
+              <option value="single-body">single-body</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="polarity">Polarity</label>
+            <select id="polarity" name="polarity">
+              <option value="light_silhouette">light_silhouette</option>
+              <option value="dark_shadow">dark_shadow</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="aiMode">AI Segmentation</label>
+            <select id="aiMode" name="ai_mode">
+              <option value="auto">auto</option>
+              <option value="always">always (isnet)</option>
+              <option value="never">never (BT.709)</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <label for="ledPreset">LED Preset</label>
+            <select id="ledPreset" name="led_preset">
+              <option value="led_tealight_38mm">LED Tea Light (38–39 mm)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="wallThickness">Wall Thickness (mm)</label>
+            <input type="number" id="wallThickness" name="wall_thickness_mm" value="1.6" min="1.2" max="5.0" step="0.1" />
+          </div>
+
+          <div class="field">
+            <label for="projectionWidth">Projection Width (mm)</label>
+            <input type="number" id="projectionWidth" name="projection_width_mm" value="220" min="40" max="1200" step="10" />
+          </div>
+
+          <div class="field">
+            <label for="wallDistance">Wall Distance (mm)</label>
+            <input type="number" id="wallDistance" name="wall_distance_mm" value="250" min="80" max="1500" step="10" />
+          </div>
+
+          <div class="field">
+            <label for="repeatCount">Repeat Count</label>
+            <input type="number" id="repeatCount" name="repeat_count" value="1" min="1" max="4" step="1" />
+          </div>
+
+          <div id="wallSectorFields" class="field full" style="display:none; padding:10px; border:1px solid var(--border); border-radius:8px; background:rgba(245,158,11,0.05);">
+            <div class="field-grid">
+              <div class="field">
+                <label for="sectorAngle">Sector Angle (°)</label>
+                <input type="number" id="sectorAngle" name="wall_sector_angle_deg" value="120" min="20" max="360" step="5" />
+              </div>
+              <div class="field">
+                <label for="sectorCenter">Sector Direction</label>
+                <select id="sectorCenter" name="wall_sector_center_deg">
+                  <option value="90" selected>90° · Над лампой</option>
+                  <option value="0">0° · Справа</option>
+                  <option value="180">180° · Слева</option>
+                  <option value="270">270° · Под лампой</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label for="sectorMapping">Sector Mapping</label>
+                <select id="sectorMapping" name="wall_sector_mapping">
+                  <option value="auto">auto (≤135° ровно, &gt;135° дугой, 360° круг)</option>
+                  <option value="planar">planar (ровно, ≤160°)</option>
+                  <option value="arc">arc (веером / дугой, 20..360°)</option>
+                  <option value="canvas">canvas (готовый круговой узор 360°)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="field full">
+            <label class="checkbox-row">
+              <input type="checkbox" id="invertMask" name="invert" />
+              <span>Invert input image polarity</span>
+            </label>
+          </div>
+        </div>
+
+        <button type="submit" id="generateBtn" class="btn btn-primary" style="width: 100%; margin-top: 8px;">
+          <span class="spinner"></span>
+          <span id="generateBtnText">Generate Shadow Lamp</span>
+        </button>
+      </form>
+
+      <div class="safety-note">
+        <strong>LED-only safety:</strong> Matte black PLA softens near 55&nbsp;°C. Never use wax candles. Minimum wall thickness 1.2&nbsp;mm (1.6&nbsp;mm default).
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div class="badges" id="metricsBadges">
+          <span class="badge" id="badgeRun">Run: <strong>—</strong></span>
+          <span class="badge" id="badgeWatertight">Watertight: <strong>—</strong></span>
+          <span class="badge" id="badgeBridges">Islands Bridged: <strong>—</strong></span>
+          <span class="badge" id="badgeStencilIou">Stencil IoU: <strong>—</strong></span>
+          <span class="badge" id="badgeTargetIou">Target IoU: <strong>—</strong></span>
+          <span class="badge" id="badgePenumbra">Penumbra: <strong>—</strong></span>
+        </div>
+      </div>
+
+      <div id="statusBanner" class="banner"></div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="tab3d" type="button">3D Mesh Preview</button>
+        <button class="tab-btn" data-tab="tab2d" type="button">Stencil &amp; Shadow Simulation</button>
+      </div>
+
+      <section class="stage-grid">
+        <div id="tab3d" class="tab-panel active">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Interactive STL Preview (Three.js)</span>
+              <span class="card-sub" id="meshSummary">No run loaded</span>
+            </div>
+            <div id="viewport3d">
+              <div class="viewport-overlay" id="viewportOverlay">
+                Upload an image and click <strong>Generate Shadow Lamp</strong> to inspect <code>shade.stl</code> &amp; <code>base.stl</code> in 3D.
+              </div>
+              <div class="viewport-hint">Drag: orbit · Scroll: zoom · Right-drag: pan</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab2d" class="tab-panel">
+          <div class="dual-cards">
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Bridged Stencil (<code>mask_bridged.png</code>)</span>
+                <span class="card-sub">4-connected &amp; &ge;1.2 mm bridges</span>
+              </div>
+              <div class="img-frame" id="frameBridged">Awaiting generation…</div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Ray-Cast Wall Shadow (<code>shadow_preview.png</code>)</span>
+                <span class="card-sub">Gate: Stencil IoU &ge; 0.92</span>
+              </div>
+              <div class="img-frame" id="frameShadow">Awaiting generation…</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="actions-bar">
+        <div class="downloads" id="downloadLinks">
+          <a class="btn btn-secondary" id="dlShade" href="#" aria-disabled="true" style="pointer-events:none;opacity:0.45;">shade.stl</a>
+          <a class="btn btn-secondary" id="dlBase" href="#" aria-disabled="true" style="pointer-events:none;opacity:0.45;">base.stl</a>
+          <a class="btn btn-secondary" id="dlSingle" href="#" aria-disabled="true" style="display:none;pointer-events:none;opacity:0.45;">lamp_single_body.stl</a>
+          <a class="btn btn-secondary" id="dl3mf" href="#" aria-disabled="true" style="pointer-events:none;opacity:0.45;">lamp_assembly.3mf</a>
+          <a class="btn btn-secondary" id="dlSvg" href="#" aria-disabled="true" style="pointer-events:none;opacity:0.45;">unfolded_stencil.svg</a>
+        </div>
+
+        <div class="promote-group">
+          <input type="text" id="promoteName" placeholder="production_name" disabled />
+          <button type="button" id="promoteBtn" class="btn btn-ok" disabled>Promote to Production</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const fileLabel = document.getElementById('fileLabel');
+    const sourcePreview = document.getElementById('sourcePreview');
+    const form = document.getElementById('generateForm');
+    const generateBtn = document.getElementById('generateBtn');
+    const generateBtnText = document.getElementById('generateBtnText');
+    const statusBanner = document.getElementById('statusBanner');
+    const promoteBtn = document.getElementById('promoteBtn');
+    const promoteName = document.getElementById('promoteName');
+    const viewportOverlay = document.getElementById('viewportOverlay');
+    const meshSummary = document.getElementById('meshSummary');
+
+    let currentRunId = null;
+    let selectedFile = null;
+
+    // Three.js state (lazy-loaded with graceful CDN fallback)
+    let threeAvailable = false;
+    let threeError = null;
+    let THREE = null;
+    let OrbitControls = null;
+    let STLLoader = null;
+    let scene, camera, renderer, controls, meshGroup;
+
+    async function initThree() {
+      if (threeAvailable || threeError) return threeAvailable;
+      try {
+        const [threeMod, orbitMod, stlMod] = await Promise.all([
+          import('three'),
+          import('three/addons/controls/OrbitControls.js'),
+          import('three/addons/loaders/STLLoader.js'),
+        ]);
+        THREE = threeMod;
+        OrbitControls = orbitMod.OrbitControls;
+        STLLoader = stlMod.STLLoader;
+
+        const container = document.getElementById('viewport3d');
+        scene = new THREE.Scene();
+
+        camera = new THREE.PerspectiveCamera(
+          42,
+          container.clientWidth / Math.max(container.clientHeight, 1),
+          0.5,
+          3000
+        );
+        camera.position.set(140, 120, 175);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        container.appendChild(renderer.domElement);
+
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+
+        const grid = new THREE.GridHelper(220, 22, 0x334155, 0x1e2536);
+        scene.add(grid);
+
+        const hemi = new THREE.HemisphereLight(0xf8fafc, 0x1e293b, 0.9);
+        scene.add(hemi);
+
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+        keyLight.position.set(120, 220, 140);
+        scene.add(keyLight);
+
+        const warmGlow = new THREE.PointLight(0xf59e0b, 2.2, 260, 1.2);
+        warmGlow.position.set(0, 45, 0);
+        scene.add(warmGlow);
+
+        meshGroup = new THREE.Group();
+        scene.add(meshGroup);
+
+        const ro = new ResizeObserver(() => {
+          if (!renderer || !camera) return;
+          const w = container.clientWidth;
+          const h = Math.max(container.clientHeight, 1);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        });
+        ro.observe(container);
+
+        function animate() {
+          requestAnimationFrame(animate);
+          controls.update();
+          renderer.render(scene, camera);
+        }
+        animate();
+
+        threeAvailable = true;
+        return true;
+      } catch (err) {
+        threeError = err;
+        viewportOverlay.innerHTML =
+          '3D WebGL preview unavailable (Three.js CDN could not be reached).<br/>' +
+          'You can still inspect <strong>Stencil &amp; Shadow Simulation</strong> and download the STL / 3MF files below.';
+        return false;
+      }
+    }
+
+    function showBanner(msg, kind = 'ok') {
+      statusBanner.textContent = msg;
+      statusBanner.className = `banner show ${kind}`;
+      if (kind === 'err') {
+        statusBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function clearBanner() {
+      statusBanner.className = 'banner';
+      statusBanner.textContent = '';
+    }
+
+    function setBadge(id, label, value, state = '') {
+      const el = document.getElementById(id);
+      el.className = `badge ${state}`.trim();
+      el.innerHTML = `${label}: <strong>${value}</strong>`;
+    }
+
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Dropzone handling
+    function attachFile(file) {
+      if (!file) return;
+      selectedFile = file;
+      fileLabel.textContent = `${file.name} (${Math.round(file.size / 1024)} KB)`;
+      const url = URL.createObjectURL(file);
+      sourcePreview.src = url;
+      sourcePreview.style.display = 'inline-block';
+      if (!promoteName.value) {
+        promoteName.value = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase();
+      }
+    }
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => attachFile(e.target.files[0]));
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        attachFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // Load presets from FastAPI backend
+    async function loadPresets() {
+      try {
+        const res = await fetch('/api/presets');
+        if (!res.ok) return;
+        const data = await res.json();
+        const select = document.getElementById('ledPreset');
+        if (data.presets && typeof data.presets === 'object') {
+          select.innerHTML = '';
+          for (const [key, cfg] of Object.entries(data.presets)) {
+            const opt = document.createElement('option');
+            opt.value = key;
+            opt.textContent = cfg.label || key;
+            select.appendChild(opt);
+          }
+        }
+        if (data.defaults) {
+          const g = data.defaults.geometry || data.defaults || {};
+          const s = data.defaults.silhouette || data.defaults || {};
+          if (g.lamp_type) document.getElementById('lampType').value = g.lamp_type;
+          if (g.assembly_mode) document.getElementById('assemblyMode').value = g.assembly_mode;
+          if (s.polarity) document.getElementById('polarity').value = s.polarity;
+          if (g.led_preset) select.value = g.led_preset;
+          if (s.ai_mode) document.getElementById('aiMode').value = s.ai_mode;
+          if (g.wall_thickness_mm != null) document.getElementById('wallThickness').value = g.wall_thickness_mm;
+          if (g.projection_width_mm != null) document.getElementById('projectionWidth').value = g.projection_width_mm;
+          if (g.wall_distance_mm != null) document.getElementById('wallDistance').value = g.wall_distance_mm;
+          if (g.repeat_count != null) document.getElementById('repeatCount').value = g.repeat_count;
+          if (s.invert != null) document.getElementById('invertMask').checked = Boolean(s.invert);
+        }
+      } catch {
+        // Keep built-in fallback defaults if offline
+      }
+    }
+
+    function updateDownloadLink(id, url, label, available) {
+      const a = document.getElementById(id);
+      a.textContent = label;
+      if (available && url) {
+        a.href = url;
+        a.setAttribute('download', label);
+        a.removeAttribute('aria-disabled');
+        a.style.pointerEvents = 'auto';
+        a.style.opacity = '1';
+      } else {
+        a.href = '#';
+        a.removeAttribute('download');
+        a.setAttribute('aria-disabled', 'true');
+        a.style.pointerEvents = 'none';
+        a.style.opacity = '0.45';
+      }
+    }
+
+    async function load3dRun(runId, files) {
+      const ok = await initThree();
+      if (!ok) return;
+
+      while (meshGroup.children.length > 0) {
+        const child = meshGroup.children[0];
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+        meshGroup.remove(child);
+      }
+
+      const loader = new STLLoader();
+      const loadMesh = (url, material) =>
+        new Promise((resolve, reject) => {
+          loader.load(
+            url,
+            (geom) => {
+              geom.computeVertexNormals();
+              const mesh = new THREE.Mesh(geom, material);
+              // STL is Z-up (CAD); rotate -90 deg around X to stand upright in Three.js Y-up space
+              mesh.rotation.x = -Math.PI / 2;
+              resolve(mesh);
+            },
+            undefined,
+            reject
+          );
+        });
+
+      const shadeMat = new THREE.MeshStandardMaterial({
+        color: 0x262b36,
+        roughness: 0.72,
+        metalness: 0.12,
+      });
+
+      const baseMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        roughness: 0.45,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.72,
+      });
+
+      const shadeUrl = files.shade_stl || files['shade.stl'];
+      const baseUrl = files.base_stl || files['base.stl'];
+      const singleUrl = files.lamp_single_body_stl || files['lamp_single_body.stl'];
+
+      const tasks = [];
+      if (singleUrl) {
+        tasks.push(loadMesh(singleUrl, shadeMat));
+      } else {
+        if (shadeUrl) {
+          tasks.push(loadMesh(shadeUrl, shadeMat));
+        }
+        if (baseUrl) {
+          tasks.push(loadMesh(baseUrl, baseMat));
+        }
+      }
+
+      if (tasks.length === 0) {
+        viewportOverlay.textContent = 'No STL meshes found in run output.';
+        viewportOverlay.style.display = 'flex';
+        return;
+      }
+
+      try {
+        const loaded = await Promise.all(tasks);
+        loaded.forEach((m) => meshGroup.add(m));
+
+        const box = new THREE.Box3().setFromObject(meshGroup);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z, 60);
+
+        controls.target.set(center.x, center.y, center.z);
+        camera.position.set(center.x + maxDim * 1.25, center.y + maxDim * 0.85, center.z + maxDim * 1.45);
+        controls.update();
+
+        viewportOverlay.style.display = 'none';
+      } catch (err) {
+        viewportOverlay.textContent = `Failed to load STL mesh: ${err?.message || err}`;
+        viewportOverlay.style.display = 'flex';
+      }
+    }
+
+    function renderRunResults(data) {
+      currentRunId = data.run_id;
+      const report = data.report || {};
+      const metrics = report.metrics || {};
+      const files = data.files || {};
+
+      setBadge('badgeRun', 'Run', currentRunId);
+
+      const watertight = metrics.all_meshes_watertight;
+      setBadge(
+        'badgeWatertight',
+        'Watertight',
+        watertight === true ? 'PASS' : watertight === false ? 'FAIL' : '—',
+        watertight === true ? 'ok' : watertight === false ? 'err' : ''
+      );
+
+      const bridged =
+        metrics.initial_islands != null && metrics.bridges_added != null
+          ? `${metrics.initial_islands} -> +${metrics.bridges_added}`
+          : '—';
+      setBadge('badgeBridges', 'Islands Bridged', bridged);
+
+      if (metrics.stencil_iou != null) {
+        const sIou = Number(metrics.stencil_iou);
+        setBadge('badgeStencilIou', 'Stencil IoU', sIou.toFixed(3), sIou >= 0.92 ? 'ok' : 'warn');
+      } else {
+        setBadge('badgeStencilIou', 'Stencil IoU', '—');
+      }
+
+      setBadge(
+        'badgeTargetIou',
+        'Target IoU',
+        metrics.target_iou != null ? Number(metrics.target_iou).toFixed(3) : '—'
+      );
+
+      setBadge(
+        'badgePenumbra',
+        'Penumbra',
+        metrics.penumbra_mm != null ? `${Number(metrics.penumbra_mm).toFixed(1)} mm` : '—'
+      );
+
+      const meshKeys = Object.keys(report.meshes || {}).join(', ');
+      meshSummary.textContent = meshKeys ? `Meshes: ${meshKeys}` : `Run ${currentRunId}`;
+
+      const shadeUrl = files.shade_stl || files['shade.stl'];
+      const baseUrl = files.base_stl || files['base.stl'];
+      const singleUrl = files.lamp_single_body_stl || files['lamp_single_body.stl'];
+      const assemblyUrl = files.lamp_assembly_3mf || files['lamp_assembly.3mf'];
+      const bridgedUrl = files.mask_bridged_png || files['mask_bridged.png'];
+      const shadowUrl = files.shadow_preview_png || files['shadow_preview.png'];
+      const svgUrl = files.unfolded_stencil_svg || files['unfolded_stencil.svg'];
+
+      document.getElementById('frameBridged').innerHTML = bridgedUrl
+        ? `<img src="${bridgedUrl}?t=${Date.now()}" alt="Bridged mask" />`
+        : 'mask_bridged.png unavailable';
+
+      document.getElementById('frameShadow').innerHTML = shadowUrl
+        ? `<img src="${shadowUrl}?t=${Date.now()}" alt="Shadow simulation" />`
+        : 'shadow_preview.png unavailable';
+
+      updateDownloadLink('dlShade', shadeUrl, 'shade.stl', Boolean(shadeUrl));
+      updateDownloadLink('dlBase', baseUrl, 'base.stl', Boolean(baseUrl));
+      const dlSingle = document.getElementById('dlSingle');
+      dlSingle.style.display = singleUrl ? 'inline-flex' : 'none';
+      updateDownloadLink('dlSingle', singleUrl, 'lamp_single_body.stl', Boolean(singleUrl));
+      updateDownloadLink('dl3mf', assemblyUrl, 'lamp_assembly.3mf', Boolean(assemblyUrl));
+      updateDownloadLink('dlSvg', svgUrl, 'unfolded_stencil.svg', Boolean(svgUrl));
+
+      promoteName.disabled = false;
+      promoteBtn.disabled = false;
+
+      load3dRun(currentRunId, files);
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearBanner();
+
+      if (!selectedFile) {
+        showBanner('Please select or drop a source image first.', 'err');
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      fd.append('lamp_type', document.getElementById('lampType').value);
+      fd.append('assembly_mode', document.getElementById('assemblyMode').value);
+      fd.append('polarity', document.getElementById('polarity').value);
+      fd.append('led_preset', document.getElementById('ledPreset').value);
+      fd.append('ai_mode', document.getElementById('aiMode').value);
+      fd.append('wall_thickness_mm', document.getElementById('wallThickness').value);
+      fd.append('projection_width_mm', document.getElementById('projectionWidth').value);
+      fd.append('wall_distance_mm', document.getElementById('wallDistance').value);
+      fd.append('wall_sector_angle_deg', document.getElementById('sectorAngle').value);
+      fd.append('wall_sector_center_deg', document.getElementById('sectorCenter').value);
+      fd.append('wall_sector_mapping', document.getElementById('sectorMapping').value);
+      fd.append('repeat_count', document.getElementById('repeatCount').value);
+      fd.append('invert', document.getElementById('invertMask').checked ? 'true' : 'false');
+
+      generateBtn.disabled = true;
+      generateBtn.classList.add('loading');
+      generateBtnText.textContent = 'Generating…';
+
+      try {
+        const res = await fetch('/api/generate', { method: 'POST', body: fd });
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload.detail || `Server error (${res.status})`);
+        }
+        renderRunResults(payload);
+        showBanner(`Generated run ${payload.run_id} successfully.`, 'ok');
+      } catch (err) {
+        showBanner(`Generation failed: ${err?.message || err}`, 'err');
+      } finally {
+        generateBtn.disabled = false;
+        generateBtn.classList.remove('loading');
+        generateBtnText.textContent = 'Generate Shadow Lamp';
+      }
+    });
+
+    promoteBtn.addEventListener('click', async () => {
+      if (!currentRunId) return;
+      const name = promoteName.value.trim();
+      if (!name) {
+        showBanner('Enter a production name before promoting.', 'err');
+        return;
+      }
+      promoteBtn.disabled = true;
+      try {
+        const res = await fetch(
+          `/api/runs/${encodeURIComponent(currentRunId)}/promote?name=${encodeURIComponent(name)}`,
+          { method: 'POST' }
+        );
+        const payload = await res.json();
+        if (!res.ok) {
+          throw new Error(payload.detail || `Promotion failed (${res.status})`);
+        }
+        showBanner(`Promoted run ${currentRunId} to production/${name}/`, 'ok');
+      } catch (err) {
+        showBanner(`Promotion failed: ${err?.message || err}`, 'err');
+      } finally {
+        promoteBtn.disabled = false;
+      }
+    });
+
+    const lampTypeSelect = document.getElementById('lampType');
+    const wallSectorFields = document.getElementById('wallSectorFields');
+    function syncWallSectorUI() {
+      const isWall = lampTypeSelect.value === 'wall_mount';
+      wallSectorFields.style.display = isWall ? 'block' : 'none';
+    }
+    lampTypeSelect.addEventListener('change', () => {
+      syncWallSectorUI();
+      const projInput = document.getElementById('projectionWidth');
+      const ledSelect = document.getElementById('ledPreset');
+      if (lampTypeSelect.value === 'wall_mount') {
+        projInput.value = '460';
+        if ([...ledSelect.options].some((o) => o.value === 'point_led_5mm')) {
+          ledSelect.value = 'point_led_5mm';
+        }
+      } else if (projInput.value === '460' || projInput.value === '420') {
+        projInput.value = '220';
+      }
+    });
+
+    loadPresets().then(syncWallSectorUI);
+    initThree();
+  </script>
+</body>
+</html>

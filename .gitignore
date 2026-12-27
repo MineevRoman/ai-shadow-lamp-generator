@@ -1,0 +1,24 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Raw generated artifacts
+outputs/*
+!outputs/.gitkeep
+
+# Downloaded AI model weights & caches
+models/cache/
+models/*.onnx
+
+# MCP local workspace
+.print3d/
+
+# OS / editor
+.DS_Store

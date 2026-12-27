@@ -1,0 +1,27 @@
+presets:
+  led_tealight_38mm:
+    label: "LED Tea Light (38-39 mm)"
+    pocket_diameter_mm: 39.5
+    pocket_depth_mm: 12.0
+    emitter_diameter_mm: 8.0
+    emitter_offset_from_bottom_mm: 18.0
+    default_led_z_mm: 50.0
+    notes: "LED tea light only — never use a wax candle (PLA softens around 55 C)."
+
+  bambu_led_kit_mh001:
+    label: "Bambu LED Lamp Kit MH001 (60 mm puck)"
+    pocket_diameter_mm: 60.5
+    pocket_depth_mm: 10.0
+    emitter_diameter_mm: 12.0
+    emitter_offset_from_bottom_mm: 14.0
+    default_led_z_mm: 45.0
+    notes: "USB-powered LED puck. Route the cable through the rear (-Y) channel."
+
+  point_led_5mm:
+    label: "Point 5 mm High-CRI LED"
+    pocket_diameter_mm: 6.0
+    pocket_depth_mm: 8.0
+    emitter_diameter_mm: 3.0
+    emitter_offset_from_bottom_mm: 12.0
+    default_led_z_mm: 50.0
+    notes: "Smallest emitter yields the sharpest projected shadow (minimal penumbra)."

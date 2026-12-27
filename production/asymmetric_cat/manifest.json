@@ -1,0 +1,37 @@
+{
+  "name": "asymmetric_cat",
+  "promoted_from_run_id": "demo-cat",
+  "promoted_at": "2026-12-27T08:39:05.514431+00:00",
+  "deliverables": [
+    "shade.stl",
+    "base.stl",
+    "lamp_assembly.3mf",
+    "shadow_preview.png",
+    "mask_bridged.png",
+    "unfolded_stencil.svg"
+  ],
+  "metrics": {
+    "stencil_iou": 0.9674,
+    "target_iou": 0.9522,
+    "mirrored_target_iou": 0.3229,
+    "min_stencil_iou": 0.92,
+    "penumbra_mm": 45.19,
+    "initial_islands": 2,
+    "bridges_added": 2,
+    "remaining_islands": 0,
+    "removed_pinholes": 0,
+    "removed_specks": 0,
+    "polygon_count": 1,
+    "all_meshes_watertight": true,
+    "all_single_component": true,
+    "passed_optical_gate": true
+  },
+  "sha256": {
+    "shade.stl": "c3e639c78fd852b9ca4cc2aa706421fb29e7cde0767592e3272590818c2e0a65",
+    "base.stl": "f25c4d2aa2e55e8ffed23497e68b261c097e8817bcc5da91e00c6118499306a9",
+    "lamp_assembly.3mf": "17c2d44b2d3f63584a5cc4aaeaa66d778f8f172653c491e5dff4071a95c8e777",
+    "shadow_preview.png": "a35dc5b31cc7c1c821a6d78e0ae997053b740a77aaf10e8ffd530ca05afdcf69",
+    "mask_bridged.png": "85e771bc0f5c76f192c1fba5392931a003711c71ab50c3a048acaab5ce466dfe",
+    "unfolded_stencil.svg": "4091e3272288ebabb55b189e45d5a99d79314bbe7bf76b7c30c588e41fb3b539"
+  }
+}

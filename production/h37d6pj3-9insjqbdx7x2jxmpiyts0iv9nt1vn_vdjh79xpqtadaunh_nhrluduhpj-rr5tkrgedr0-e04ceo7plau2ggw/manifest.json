@@ -1,0 +1,37 @@
+{
+  "name": "h37d6pj3-9insjqbdx7x2jxmpiyts0iv9nt1vn_vdjh79xpqtadaunh_nhrluduhpj-rr5tkrgedr0-e04ceo7plau2ggw",
+  "promoted_from_run_id": "20261227-085440",
+  "promoted_at": "2026-12-27T10:07:07.541431+00:00",
+  "deliverables": [
+    "shade.stl",
+    "base.stl",
+    "lamp_assembly.3mf",
+    "shadow_preview.png",
+    "mask_bridged.png",
+    "unfolded_stencil.svg"
+  ],
+  "metrics": {
+    "stencil_iou": 0.9423,
+    "target_iou": 0.8912,
+    "mirrored_target_iou": 0.737,
+    "min_stencil_iou": 0.92,
+    "penumbra_mm": 98.38,
+    "initial_islands": 13,
+    "bridges_added": 13,
+    "remaining_islands": 0,
+    "removed_pinholes": 21,
+    "removed_specks": 30,
+    "polygon_count": 4,
+    "all_meshes_watertight": true,
+    "all_single_component": true,
+    "passed_optical_gate": true
+  },
+  "sha256": {
+    "shade.stl": "8d2340a9031d0a819d841f49ac1d15087e9207c9dda7ce807d94f942c95c2153",
+    "base.stl": "f25c4d2aa2e55e8ffed23497e68b261c097e8817bcc5da91e00c6118499306a9",
+    "lamp_assembly.3mf": "9982f8aa6b2470e4454e0c98a73b2c798e1b29de693a7ae670bba547dcc579c7",
+    "shadow_preview.png": "2ce2d8adb1bf1bd3ff76ec52e802777b7a6560e94dad3849a9407c94c48d9a31",
+    "mask_bridged.png": "a62323bfff912686321c574884cf2de9a1a1cc093faaf4fa8847df95cd5a7a78",
+    "unfolded_stencil.svg": "e54ca6f35a54b24c5c20e03f8ee40ce27203cbf048d818bfce5f9541a05fd100"
+  }
+}

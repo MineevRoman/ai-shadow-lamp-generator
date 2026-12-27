@@ -1,0 +1,21 @@
+cache_dir: models/cache
+default_model: isnet-general-use
+
+models:
+  isnet-general-use:
+    resolution: 1024
+    runtime: onnxruntime-cpu
+    provider: rembg
+    description: "High-detail general background removal (recommended default for photos)."
+
+  u2net:
+    resolution: 320
+    runtime: onnxruntime-cpu
+    provider: rembg
+    description: "Standard lightweight segmentation model."
+
+  silueta:
+    resolution: 320
+    runtime: onnxruntime-cpu
+    provider: rembg
+    description: "Fastest compact silhouette extraction model."
