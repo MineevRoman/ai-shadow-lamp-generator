@@ -227,7 +227,7 @@ def render_soft_shadow_preview(
     proj_width_mm: float,
     emitter_diameter_mm: float,
     resolution: int = 512,
-    samples: int = 9,
+    samples: int = 17,
     wall_mount: bool = False,
     window_mask: np.ndarray | None = None,
     repeat_count: int = 1,

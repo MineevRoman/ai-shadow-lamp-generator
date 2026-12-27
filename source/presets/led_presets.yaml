@@ -25,3 +25,12 @@ presets:
     emitter_offset_from_bottom_mm: 12.0
     default_led_z_mm: 50.0
     notes: "Smallest emitter yields the sharpest projected shadow (minimal penumbra)."
+
+  smd_point_1mm:
+    label: "SMD Point 1.2 mm LED (Ultra-Sharp)"
+    pocket_diameter_mm: 6.0
+    pocket_depth_mm: 6.0
+    emitter_diameter_mm: 1.2
+    emitter_offset_from_bottom_mm: 8.0
+    default_led_z_mm: 32.0
+    notes: "Bare 1-1.5 mm SMD/COB emitter (no frosted diffuser) for razor-sharp wall shadows."
