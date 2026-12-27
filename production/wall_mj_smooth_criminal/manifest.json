@@ -1,0 +1,37 @@
+{
+  "name": "wall_mj_smooth_criminal",
+  "promoted_from_run_id": "wall-mj-smooth-criminal",
+  "promoted_at": "2026-12-27T15:48:51.711188+00:00",
+  "deliverables": [
+    "shade.stl",
+    "base.stl",
+    "lamp_assembly.3mf",
+    "shadow_preview.png",
+    "mask_bridged.png",
+    "unfolded_stencil.svg"
+  ],
+  "metrics": {
+    "stencil_iou": 0.97,
+    "target_iou": 0.9681,
+    "mirrored_target_iou": 0.2818,
+    "min_stencil_iou": 0.92,
+    "penumbra_mm": 19.32,
+    "initial_islands": 0,
+    "bridges_added": 0,
+    "remaining_islands": 0,
+    "removed_pinholes": 2,
+    "removed_specks": 1,
+    "polygon_count": 3,
+    "all_meshes_watertight": true,
+    "all_single_component": true,
+    "passed_optical_gate": true
+  },
+  "sha256": {
+    "shade.stl": "229d5bd7d2406b8e5d9a229d11cf97c3272a4521665531d8174a48abb4cb8c00",
+    "base.stl": "2dcdd9cbc630f53736b7e20cec2b1ff09074b633b89ea8279c1076c7405a77cb",
+    "lamp_assembly.3mf": "9753e65884790c45b1bbb7c5f2b979b845f73df157c8ec8c0d3ef7a8711d8c6c",
+    "shadow_preview.png": "54199737e98865467dec63aafff9ea925b7c1c618e1787b77f49de8241440f3b",
+    "mask_bridged.png": "6ac6621a5d3db9f2a96cb48be258c93e6b6690c12998fed81b0f04fa72fb2390",
+    "unfolded_stencil.svg": "3ed0fd66e348f48d3a506a428ebe455041f1a409ff809b3a2fb75ab1edcc1fa0"
+  }
+}

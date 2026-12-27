@@ -62,6 +62,7 @@ def repair_connectivity(
     max_bridges: int = 200,
     no_bridges: bool = False,
     seam_stitch_px: int = 0,
+    open_crown: bool = False,
 ) -> ConnectivityResult:
     """Clean tiny noise features and bridge every floating solid island to the frame.
 
@@ -76,12 +77,13 @@ def repair_connectivity(
     solid = (solid_mask_in > 0).astype(np.uint8).copy()
     bridges_mask = np.zeros_like(solid, dtype=np.uint8)
 
-    # Guarantee outer border stays solid and connected to the surrounding lamp body.
+    # Guarantee outer border stays solid unless in open_crown mode (anchored at center lamp body).
     b = max(2, border_px)
-    solid[:b, :] = 1
-    solid[-b:, :] = 1
-    solid[:, :b] = 1
-    solid[:, -b:] = 1
+    if not open_crown:
+        solid[:b, :] = 1
+        solid[-b:, :] = 1
+        solid[:, :b] = 1
+        solid[:, -b:] = 1
 
     # Gentle morphological cleanup using a 4-connected cross kernel.
     if seam_stitch_px > 0:
@@ -91,10 +93,17 @@ def repair_connectivity(
         solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, stitch_kernel, iterations=1)
     solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, FOUR_CONN, iterations=1)
     solid = cv2.morphologyEx(solid, cv2.MORPH_OPEN, FOUR_CONN, iterations=1)
-    solid[:b, :] = 1
-    solid[-b:, :] = 1
-    solid[:, :b] = 1
-    solid[:, -b:] = 1
+    if not open_crown:
+        solid[:b, :] = 1
+        solid[-b:, :] = 1
+        solid[:, :b] = 1
+        solid[:, -b:] = 1
+    else:
+        # Keep outer 2px border strictly open (0) so outer crown cuts cleanly to infinity
+        solid[:2, :] = 0
+        solid[-2:, :] = 0
+        solid[:, :2] = 0
+        solid[:, -2:] = 0
 
     px_area_mm2 = wall_px_mm * wall_px_mm
     min_feature_px = max(4, int(math.ceil(min_feature_area_mm2 / px_area_mm2)))
@@ -111,17 +120,16 @@ def repair_connectivity(
 
     # 2. Remove tiny disconnected solid specks (dust floating in open space).
     solid_labels, n_solid = label(solid == 1, structure=FOUR_CONN)
-    main_label = int(solid_labels[0, 0])
+    mid = solid.shape[0] // 2
+    anchor_label = int(solid_labels[mid, mid]) if open_crown else int(solid_labels[0, 0])
     removed_specks = 0
     if no_bridges and n_solid > 1:
-        # KINO-style clean silhouette mode: keep ONLY the outer frame and the central
-        # silhouette anchored to the lamp body; drop all detached floating islands
-        # instead of drawing artificial stick bridges across faces/light regions.
-        mid = solid.shape[0] // 2
-        center_label = int(solid_labels[mid, mid])
-        keep_labels = {main_label}
-        if center_label > 0:
-            keep_labels.add(center_label)
+        # KINO-style clean silhouette mode: keep ONLY the main anchor(s) and drop detached islands
+        keep_labels = {anchor_label} if anchor_label > 0 else set()
+        if not open_crown:
+            center_label = int(solid_labels[mid, mid])
+            if center_label > 0:
+                keep_labels.add(center_label)
         for sid in range(1, n_solid + 1):
             if sid not in keep_labels:
                 solid[solid_labels == sid] = 0
@@ -129,7 +137,7 @@ def repair_connectivity(
     elif n_solid > 1:
         counts = np.bincount(solid_labels.ravel())
         for sid in range(1, n_solid + 1):
-            if sid != main_label and counts[sid] < min_feature_px:
+            if sid != anchor_label and counts[sid] < min_feature_px:
                 solid[solid_labels == sid] = 0
                 removed_specks += 1
 
@@ -141,7 +149,7 @@ def repair_connectivity(
     bridges_added = 0
 
     while n_solid > 1 and bridges_added < max_bridges:
-        main_label = int(solid_labels[0, 0])
+        main_label = int(solid_labels[mid, mid]) if open_crown else int(solid_labels[0, 0])
         attached = solid_labels == main_label
         unattached = (solid == 1) & (~attached)
         if not np.any(unattached):
@@ -160,21 +168,22 @@ def repair_connectivity(
         bridges_mask[added] = 1
         bridges_added += 1
 
-        # Re-keep border invariant just in case.
-        solid[:b, :] = 1
-        solid[-b:, :] = 1
-        solid[:, :b] = 1
-        solid[:, -b:] = 1
+        if not open_crown:
+            solid[:b, :] = 1
+            solid[-b:, :] = 1
+            solid[:, :b] = 1
+            solid[:, -b:] = 1
 
         solid_labels, n_solid = label(solid == 1, structure=FOUR_CONN)
 
     remaining_islands = max(0, n_solid - 1)
     cutout_mask = (1 - solid).astype(np.uint8)
     cutout_ratio = float(np.mean(cutout_mask))
-    if cutout_ratio < 0.005 or cutout_ratio > 0.90:
+    max_cutout = 0.985 if open_crown else 0.90
+    if cutout_ratio < 0.005 or cutout_ratio > max_cutout:
         raise ValueError(
-            f"Cutout ratio ({cutout_ratio * 100:.2f}%) is outside printable range [0.5%, 90%]. "
-            "Check threshold, polarity, or min_bridge_width_mm."
+            f"Cutout ratio ({cutout_ratio * 100:.2f}%) is outside printable range "
+            f"[0.5%, {max_cutout * 100:.1f}%]. Check threshold, polarity, or min_bridge_width_mm."
         )
 
     return ConnectivityResult(

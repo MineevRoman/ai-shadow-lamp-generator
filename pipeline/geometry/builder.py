@@ -43,6 +43,10 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
     sil_cfg = config.silhouette
     geo_cfg = config.geometry
 
+    open_crown = (
+        geo_cfg.lamp_type in ("wall_box", "wall_round") and sil_cfg.polarity == "dark_shadow"
+    )
+
     if geo_cfg.lamp_type == "wall_box":
         half_proj = geo_cfg.projection_width_mm / 2.0
         inner_rect_ratio = (
@@ -53,6 +57,7 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
             image_path,
             sil_cfg,
             inner_rect_ratio=inner_rect_ratio,
+            open_crown=open_crown,
         )
     elif geo_cfg.lamp_type == "wall_round":
         inner_hole_ratio = geo_cfg.wall_mount_inner_halo_radius_mm / (
@@ -62,6 +67,7 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
             image_path,
             sil_cfg,
             inner_hole_ratio=inner_hole_ratio,
+            open_crown=open_crown,
         )
     elif geo_cfg.lamp_type == "wall_mount":
         mapping_mode = geo_cfg.resolved_wall_sector_mapping
@@ -93,6 +99,7 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         min_feature_area_mm2=sil_cfg.min_feature_area_mm2,
         no_bridges=sil_cfg.no_bridges,
         seam_stitch_px=sil_cfg.seam_stitch_px,
+        open_crown=open_crown,
     )
 
     simplify_wall_mm = sil_cfg.simplify_tolerance_mm / geo_cfg.wall_window_scale
@@ -118,10 +125,14 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         shade_print.apply_translation([0.0, 0.0, -shade_z_offset])
         print_to_world = trimesh.transformations.translation_matrix([0.0, 0.0, shade_z_offset])
     elif geo_cfg.lamp_type == "wall_box":
-        shade_world, shade_print, print_to_world = build_wall_box_shade(polygons, geo_cfg)
+        shade_world, shade_print, print_to_world = build_wall_box_shade(
+            polygons, geo_cfg, open_crown=open_crown
+        )
         shade_z_offset = float(shade_world.bounds[0, 2])
     elif geo_cfg.lamp_type == "wall_round":
-        shade_world, shade_print, print_to_world = build_wall_round_shade(polygons, geo_cfg)
+        shade_world, shade_print, print_to_world = build_wall_round_shade(
+            polygons, geo_cfg, open_crown=open_crown
+        )
         shade_z_offset = float(shade_world.bounds[0, 2])
     else:
         shade_world, shade_print, print_to_world = build_wall_mount_shade(polygons, geo_cfg)

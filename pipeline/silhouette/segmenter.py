@@ -229,6 +229,7 @@ def extract_silhouette(
     sector_angle_deg: float = 360.0,
     sector_center_deg: float = 90.0,
     sector_mapping: Literal["planar", "arc", "canvas"] = "canvas",
+    open_crown: bool = False,
 ) -> SegmentationResult:
     """Load an image and produce a framed binary silhouette and initial solid mask."""
     path = Path(image_path)
@@ -294,10 +295,13 @@ def extract_silhouette(
         y_px = np.abs(center - yy)
         rx_px = size * 0.5 * inner_rect_ratio[0]
         ry_px = size * 0.5 * inner_rect_ratio[1]
-        in_outer = np.zeros((size, size), dtype=bool)
-        in_outer[margin_px : size - margin_px, margin_px : size - margin_px] = True
         in_inner_box = (x_px <= rx_px) & (y_px <= ry_px)
-        window_mask = in_outer & (~in_inner_box)
+        if open_crown:
+            window_mask = ~in_inner_box
+        else:
+            in_outer = np.zeros((size, size), dtype=bool)
+            in_outer[margin_px : size - margin_px, margin_px : size - margin_px] = True
+            window_mask = in_outer & (~in_inner_box)
         r_outer_px = 0.0
         r_inner_px = 0.0
     elif inner_hole_ratio > 0.0:
@@ -308,13 +312,18 @@ def extract_silhouette(
         dist_px = np.hypot(x_px, y_px)
         r_outer_px = size * (0.5 - cfg.window_margin_ratio)
         r_inner_px = size * 0.5 * inner_hole_ratio
-        if sector_angle_deg >= 359.5:
-            ang_ok = np.ones((size, size), dtype=bool)
+        if open_crown:
+            window_mask = dist_px >= r_inner_px
         else:
-            theta0 = math.radians(sector_center_deg)
-            signed_ang = (np.arctan2(y_px, x_px) - theta0 + math.pi) % (2.0 * math.pi) - math.pi
-            ang_ok = np.abs(signed_ang) <= math.radians(sector_angle_deg) / 2.0
-        window_mask = (dist_px >= r_inner_px) & (dist_px <= r_outer_px) & ang_ok
+            if sector_angle_deg >= 359.5:
+                ang_ok = np.ones((size, size), dtype=bool)
+            else:
+                theta0 = math.radians(sector_center_deg)
+                signed_ang = (
+                    (np.arctan2(y_px, x_px) - theta0 + math.pi) % (2.0 * math.pi) - math.pi
+                )
+                ang_ok = np.abs(signed_ang) <= math.radians(sector_angle_deg) / 2.0
+            window_mask = (dist_px >= r_inner_px) & (dist_px <= r_outer_px) & ang_ok
     else:
         r_outer_px = 0.0
         r_inner_px = 0.0
