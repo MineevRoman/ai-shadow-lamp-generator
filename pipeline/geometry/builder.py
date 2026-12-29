@@ -36,10 +36,14 @@ class BuildArtifacts:
     shade_print_to_world_matrix: np.ndarray
     base_mesh: trimesh.Trimesh
     fused_mesh: trimesh.Trimesh | None
+    base_mesh_world: trimesh.Trimesh | None = None
     cap_mesh_world: trimesh.Trimesh | None = None
     cap_mesh_print: trimesh.Trimesh | None = None
     led_collar_print: trimesh.Trimesh | None = None
     led_glare_cap_print: trimesh.Trimesh | None = None
+    battery_box_world: trimesh.Trimesh | None = None
+    battery_box_print: trimesh.Trimesh | None = None
+    battery_cover_print: trimesh.Trimesh | None = None
     wire_spine_world: trimesh.Trimesh | None = None
     wire_spine_print: trimesh.Trimesh | None = None
     panel_meshes_world: list[trimesh.Trimesh] = field(default_factory=list)
@@ -133,10 +137,14 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
     if not polygons:
         raise ValueError("Vectorization produced zero cutout polygons")
 
+    base_world: trimesh.Trimesh | None = None
     cap_world: trimesh.Trimesh | None = None
     cap_print: trimesh.Trimesh | None = None
     led_collar_print: trimesh.Trimesh | None = None
     led_glare_cap_print: trimesh.Trimesh | None = None
+    battery_box_world: trimesh.Trimesh | None = None
+    battery_box_print: trimesh.Trimesh | None = None
+    battery_cover_print: trimesh.Trimesh | None = None
     spine_world: trimesh.Trimesh | None = None
     spine_print: trimesh.Trimesh | None = None
     panels_world: list[trimesh.Trimesh] = []
@@ -153,10 +161,14 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
             no_bridges=sil_cfg.no_bridges,
         )
         base_mesh = hex_res.base_mesh
+        base_world = hex_res.base_mesh_world
         cap_world = hex_res.cap_mesh_world
         cap_print = hex_res.cap_mesh_print
         led_collar_print = hex_res.led_collar_print
         led_glare_cap_print = hex_res.led_glare_cap_print
+        battery_box_world = hex_res.battery_box_world
+        battery_box_print = hex_res.battery_box_print
+        battery_cover_print = hex_res.battery_cover_print
         spine_world = hex_res.wire_spine_world
         spine_print = hex_res.wire_spine_print
         panels_world = hex_res.panel_meshes_world
@@ -170,6 +182,7 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
             "wire_corner_angle_deg": hex_res.wire_corner_angle_deg,
             "panel_bridges_added": hex_res.panel_bridges_added,
             "include_cap": geo_cfg.include_cap,
+            "power_mode": geo_cfg.power_mode,
             "led_mount": "central_post",
         }
         fused_mesh = None
@@ -218,10 +231,14 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         shade_print_to_world_matrix=print_to_world,
         base_mesh=base_mesh,
         fused_mesh=fused_mesh,
+        base_mesh_world=base_world,
         cap_mesh_world=cap_world,
         cap_mesh_print=cap_print,
         led_collar_print=led_collar_print,
         led_glare_cap_print=led_glare_cap_print,
+        battery_box_world=battery_box_world,
+        battery_box_print=battery_box_print,
+        battery_cover_print=battery_cover_print,
         wire_spine_world=spine_world,
         wire_spine_print=spine_print,
         panel_meshes_world=panels_world,

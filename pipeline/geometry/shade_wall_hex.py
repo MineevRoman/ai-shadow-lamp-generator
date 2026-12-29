@@ -80,6 +80,16 @@ LED_GLARE_CAP_SOCKET_OD_R_MM = 5.5  # 11.0 mm OD (1.6 mm wall)
 LED_GLARE_CAP_SOCKET_H_MM = 3.2
 HEX_GROOVE_FLOOR_Z_MM = 2.0      # recessed groove floor (keeps 2.0 mm solid tape-ready base)
 HEX_GROOVE_DEPTH_MM = 3.2        # 3.2 mm deep panel grip with rim top at Z=5.2 mm!
+# Rear 3xAAA battery compartment (horizontal 54.5 x 38.5 x 14.2 mm pocket, zero supports)
+BATTERY_3AAA_POCKET_W_MM = 54.5
+BATTERY_3AAA_POCKET_H_MM = 38.5
+BATTERY_3AAA_POCKET_DEPTH_MM = 14.2
+BATTERY_3AAA_POCKET_Y_OFFSET_MM = -2.0
+BATTERY_3AAA_COVER_W_MM = 59.0
+BATTERY_3AAA_COVER_H_MM = 43.0
+BATTERY_3AAA_COVER_T_MM = 2.4
+BATTERY_3AAA_SWITCH_W_MM = 10.5
+BATTERY_3AAA_SWITCH_H_MM = 5.5
 
 
 @dataclass(slots=True)
@@ -87,10 +97,14 @@ class WallHexBuildResult:
     """Complete assembled and print-ready meshes for a wall_hex lamp."""
 
     base_mesh: trimesh.Trimesh
+    base_mesh_world: trimesh.Trimesh
     cap_mesh_world: trimesh.Trimesh | None
     cap_mesh_print: trimesh.Trimesh | None
     led_collar_print: trimesh.Trimesh
     led_glare_cap_print: trimesh.Trimesh
+    battery_box_world: trimesh.Trimesh | None
+    battery_box_print: trimesh.Trimesh | None
+    battery_cover_print: trimesh.Trimesh | None
     wire_spine_world: trimesh.Trimesh | None
     wire_spine_print: trimesh.Trimesh | None
     panel_meshes_world: list[trimesh.Trimesh]
@@ -427,6 +441,148 @@ def build_wall_hex_led_glare_cap() -> trimesh.Trimesh:
     return cap
 
 
+def build_wall_hex_battery_box(
+    cfg: LampGeometryConfig,
+) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
+    """Build zero-support rear 3xAAA battery housing (printed upside-down on Z=0).
+
+    Returns ``(box_world, box_print)`` where ``box_world`` sits in Z in [0, 16.5] flush
+    against the wall, with a horizontal 54.5 x 38.5 x 14.2 mm pocket for a standard 3xAAA
+    holder, a 2.4 mm flush rear cover rabbet, a bottom 270-deg slide-switch slot, a top
+    90-deg keyhole nail hanger, and a central 6 mm wire pass-through to the LED post.
+    """
+    box_h = cfg.wall_hex_battery_box_height_mm  # 16.5 mm
+    a_base_out = cfg.wall_hex_base_outer_apothem_mm
+    chamfer = 1.0
+    deck_t = box_h - BATTERY_3AAA_POCKET_DEPTH_MM  # 2.3 mm solid top deck (lies on Z_print=0)
+    r_base_corner = a_base_out / math.cos(math.radians(30.0))
+
+    # Flip Y for upside-down print orientation (180 deg around X -> Y_print = -Y_world)
+    pocket_y_p = -BATTERY_3AAA_POCKET_Y_OFFSET_MM  # +2.0 mm in print frame
+    # Top (+Y_world -> -Y_print) keyhole hanger sits cleanly above the battery pocket
+    keyhole_y_p = -(BATTERY_3AAA_COVER_H_MM / 2.0 - BATTERY_3AAA_POCKET_Y_OFFSET_MM + 6.5)
+
+    with BuildPart() as part:
+        # 1. Outer chamfered pointy-top hex body (Z_p in [0, box_h])
+        with BuildSketch(Plane.XY.offset(0.0)):
+            BdPolygon(_hex_vertices_2d(a_base_out - chamfer), align=None)
+        with BuildSketch(Plane.XY.offset(chamfer)):
+            BdPolygon(_hex_vertices_2d(a_base_out), align=None)
+        loft(mode=Mode.ADD)
+
+        with BuildSketch(Plane.XY.offset(chamfer)):
+            BdPolygon(_hex_vertices_2d(a_base_out), align=None)
+        extrude(amount=box_h - chamfer, mode=Mode.ADD)
+
+        # 2. Main 3xAAA battery pocket opening straight UP (+Z_p = rear wall face)
+        with Locations((0.0, pocket_y_p, deck_t)):
+            Box(
+                BATTERY_3AAA_POCKET_W_MM,
+                BATTERY_3AAA_POCKET_H_MM,
+                BATTERY_3AAA_POCKET_DEPTH_MM + 0.6,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 3. Flush rear rabbet step for battery_cover.stl (Z_p in [box_h - 2.5, box_h])
+        with Locations((0.0, pocket_y_p, box_h - BATTERY_3AAA_COVER_T_MM - 0.1)):
+            Box(
+                BATTERY_3AAA_COVER_W_MM + 0.4,
+                BATTERY_3AAA_COVER_H_MM + 0.4,
+                BATTERY_3AAA_COVER_T_MM + 0.7,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 4. Central 6 mm wire pass-through hole through the solid top deck into base.stl
+        with Locations((0.0, 0.0, -0.1)):
+            Cylinder(
+                radius=3.0,
+                height=deck_t + 0.8,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 5. Bottom (270 deg world -> +Y_print = 90 deg) mini slide-switch slot
+        sw_z = deck_t + 3.0
+        with Locations((0.0, r_base_corner - 6.0, sw_z)):
+            Box(
+                BATTERY_3AAA_SWITCH_W_MM,
+                16.0,
+                BATTERY_3AAA_SWITCH_H_MM,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 6. Top (+Y_world -> -Y_print) keyhole nail hanger in rear wall (Z_p near box_h)
+        with Locations((0.0, keyhole_y_p + 1.5, box_h - 6.0)):
+            Cylinder(
+                radius=3.6,
+                height=6.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((0.0, keyhole_y_p - 1.2, box_h - 6.0)):
+            Box(
+                4.2,
+                5.0,
+                6.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((0.0, keyhole_y_p - 0.6, box_h - 4.5)):
+            Box(
+                7.6,
+                6.2,
+                2.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        stl_path = Path(tmpdir) / "wall_hex_battery_box.stl"
+        export_stl(part.part, str(stl_path), tolerance=0.05, angular_tolerance=0.1)
+        loaded = trimesh.load_mesh(stl_path, file_type="stl")
+
+    box_print = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    box_print.apply_translation([0.0, 0.0, -float(box_print.bounds[0, 2])])
+
+    # World pose: flip 180 deg around X so rear cover face sits flush on wall Z = 0
+    rot_x = trimesh.transformations.rotation_matrix(math.pi, [1.0, 0.0, 0.0])
+    box_world = box_print.copy()
+    box_world.apply_transform(rot_x)
+    box_world.apply_translation([0.0, 0.0, -float(box_world.bounds[0, 2])])
+    return box_world, box_print
+
+
+def build_wall_hex_battery_cover() -> trimesh.Trimesh:
+    """Build flush flat-printed rear lid for the 3xAAA battery compartment."""
+    w = BATTERY_3AAA_COVER_W_MM - 0.2  # 58.8 mm (0.3 mm per side clearance in 59.4 mm rabbet)
+    h = BATTERY_3AAA_COVER_H_MM - 0.2  # 42.8 mm
+    t = BATTERY_3AAA_COVER_T_MM        # 2.4 mm
+
+    with BuildPart() as part:
+        with Locations((0.0, 0.0, 0.0)):
+            Box(w, h, t, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.ADD)
+        # Small finger-nail pry notch at bottom edge (-Y)
+        with Locations((0.0, -h / 2.0, -0.1)):
+            Cylinder(
+                radius=3.2,
+                height=t + 0.4,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        stl_path = Path(tmpdir) / "wall_hex_battery_cover.stl"
+        export_stl(part.part, str(stl_path), tolerance=0.05, angular_tolerance=0.1)
+        loaded = trimesh.load_mesh(stl_path, file_type="stl")
+
+    cover = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    cover.apply_translation([0.0, 0.0, -float(cover.bounds[0, 2])])
+    return cover
+
+
 def build_wall_hex_base(
     cfg: LampGeometryConfig,
     wire_corner_angle_deg: float = 270.0,
@@ -450,8 +606,11 @@ def build_wall_hex_base(
     mount_r = max(14.5, min(inner_lip_in - 8.5, inner_lip_in * 0.62))
     r_base_corner = a_base_out / math.cos(math.radians(30.0))
 
-    # Central hollow LED post rising from base center to 5.0 mm below optical emitter L
-    z_post_top = max(plate_h + 12.0, cfg.led_z_mm - LED_POST_TOP_CLEARANCE_MM)
+    # Central hollow LED post rising from base center to 6.0 mm below optical emitter L
+    # (relative to base bottom Z_world = wall_hex_battery_box_height_mm)
+    box_z_off = cfg.wall_hex_battery_box_height_mm
+    local_led_z = cfg.led_z_mm - box_z_off
+    z_post_top = max(plate_h + 12.0, local_led_z - LED_POST_TOP_CLEARANCE_MM)
     z_spigot_bot = z_post_top - LED_POST_SPIGOT_HEIGHT_MM
     z_root_top = min(z_spigot_bot - 2.0, plate_h + 5.0)
 
@@ -519,19 +678,19 @@ def build_wall_hex_base(
                 mode=Mode.SUBTRACT,
             )
 
-        # 5. Hidden rear wall-side wire channel (Z in [0, 2.4] along 270 deg -Y):
-        #    Completely invisible from the front/interior of the lamp! Bridges cleanly at 3.6 mm
-        #    span without supports and keeps left/right rear faces flat for double-sided tape.
-        exit_r_end = r_base_corner + 3.0
-        with Locations(Rot(0.0, 0.0, 270.0)):
-            with Locations((exit_r_end / 2.0, 0.0, -0.1)):
-                Box(
-                    exit_r_end + 1.0,
-                    3.6,
-                    2.5,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.SUBTRACT,
-                )
+        # 5. Hidden rear wall-side wire channel (wired mode only; in battery_3aaa mode wires
+        #    drop straight down the central bore into battery_box.stl underneath).
+        if cfg.power_mode == "wired":
+            exit_r_end = r_base_corner + 3.0
+            with Locations(Rot(0.0, 0.0, 270.0)):
+                with Locations((exit_r_end / 2.0, 0.0, -0.1)):
+                    Box(
+                        exit_r_end + 1.0,
+                        3.6,
+                        2.5,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
 
         # 6. Top (+Y, 90 deg corner) orientation indicator notch in the inner retaining lip
         r_top_notch = (g_in + inner_lip_in) / (2.0 * math.cos(math.radians(30.0))) - 1.2
@@ -544,30 +703,32 @@ def build_wall_hex_base(
                 mode=Mode.SUBTRACT,
             )
 
-        # 7. Single top (+Y, 90 deg) keyhole nail hanger slot (clear of central post root)
-        with Locations((0.0, mount_r - 1.5, -0.1)):
-            Cylinder(
-                radius=3.7,
-                height=plate_h + 0.4,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations((0.0, mount_r + 1.2, -0.1)):
-            Box(
-                4.2,
-                5.0,
-                plate_h + 0.4,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations((0.0, mount_r + 0.6, -0.1)):
-            Box(
-                7.8,
-                6.4,
-                2.0,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
+        # 7. Single top (+Y, 90 deg) keyhole nail hanger slot (wired mode; in battery_3aaa
+        #    mode the keyhole sits on the rear of battery_box.stl instead).
+        if cfg.power_mode == "wired":
+            with Locations((0.0, mount_r - 1.5, -0.1)):
+                Cylinder(
+                    radius=3.7,
+                    height=plate_h + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, mount_r + 1.2, -0.1)):
+                Box(
+                    4.2,
+                    5.0,
+                    plate_h + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with Locations((0.0, mount_r + 0.6, -0.1)):
+                Box(
+                    7.8,
+                    6.4,
+                    2.0,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
 
     with tempfile.TemporaryDirectory() as tmpdir:
         stl_path = Path(tmpdir) / "wall_hex_base.stl"
@@ -680,7 +841,8 @@ def build_wall_hex_lamp(
     del repaired_solid_mask  # central LED post eliminates outer wire-spine selection
     a_in = cfg.inner_radius_mm
     a_out = cfg.outer_radius_mm
-    z_bot = HEX_GROOVE_FLOOR_Z_MM + 0.2
+    box_z_off = cfg.wall_hex_battery_box_height_mm
+    z_bot = box_z_off + HEX_GROOVE_FLOOR_Z_MM + 0.2
     z_collar = max(z_bot + 3.2, cfg.bottom_collar_height_mm)
     max_halo_r = cfg.projection_width_mm / 2.0
 
@@ -776,8 +938,16 @@ def build_wall_hex_lamp(
         panels_world.append(panel_w_final)
 
     base_mesh = build_wall_hex_base(cfg, wire_corner_angle_deg=wire_corner_angle_deg)
+    base_mesh_world = base_mesh.copy()
+    if box_z_off > 0.0:
+        base_mesh_world.apply_translation([0.0, 0.0, box_z_off])
     led_collar_print = build_wall_hex_led_collar()
     led_glare_cap_print = build_wall_hex_led_glare_cap()
+    if cfg.power_mode == "battery_3aaa":
+        battery_box_world, battery_box_print = build_wall_hex_battery_box(cfg)
+        battery_cover_print = build_wall_hex_battery_cover()
+    else:
+        battery_box_world, battery_box_print, battery_cover_print = None, None, None
     if cfg.include_cap:
         cap_world, cap_print = build_wall_hex_cap(cfg, wire_corner_angle_deg=wire_corner_angle_deg)
     else:
@@ -791,10 +961,14 @@ def build_wall_hex_lamp(
 
     return WallHexBuildResult(
         base_mesh=base_mesh,
+        base_mesh_world=base_mesh_world,
         cap_mesh_world=cap_world,
         cap_mesh_print=cap_print,
         led_collar_print=led_collar_print,
         led_glare_cap_print=led_glare_cap_print,
+        battery_box_world=battery_box_world,
+        battery_box_print=battery_box_print,
+        battery_cover_print=battery_cover_print,
         wire_spine_world=None,
         wire_spine_print=None,
         panel_meshes_world=panels_world,

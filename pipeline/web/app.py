@@ -148,6 +148,7 @@ async def generate(
     subject_scale: float = Form(1.0),
     no_bridges: bool = Form(False),
     include_cap: bool = Form(True),
+    power_mode: Literal["wired", "battery_3aaa"] = Form("wired"),
     seam_stitch_px: int = Form(0),
     invert: bool = Form(False),
 ) -> dict[str, object]:
@@ -176,19 +177,23 @@ async def generate(
             "wall_sector_mapping": wall_sector_mapping,
             "repeat_count": repeat_count,
             "include_cap": include_cap,
+            "power_mode": power_mode,
         }
         if lamp_type == "wall_hex":
             sil_kwargs["window_margin_ratio"] = 0.04
             sil_kwargs["canvas_resolution"] = 768
             sil_kwargs["simplify_tolerance_mm"] = 0.06
-            eff_height = total_height_mm if total_height_mm is not None else 76.0
-            eff_led_z = led_z_mm if led_z_mm is not None else max(32.0, eff_height - 12.0)
+            box_h = 16.5 if power_mode == "battery_3aaa" else 0.0
+            eff_height = total_height_mm if total_height_mm is not None else (76.0 + box_h)
+            eff_led_z = (
+                led_z_mm if led_z_mm is not None else max(32.0 + box_h, eff_height - 12.0)
+            )
             geo_kwargs["total_height_mm"] = eff_height
             geo_kwargs["led_z_mm"] = eff_led_z
             geo_kwargs["inner_radius_mm"] = (
                 inner_radius_mm if inner_radius_mm is not None else 34.0
             )
-            geo_kwargs["bottom_collar_height_mm"] = 5.5
+            geo_kwargs["bottom_collar_height_mm"] = 5.5 + box_h
             geo_kwargs["top_rim_height_mm"] = 6.0
             geo_kwargs["assembly_mode"] = "split-parts"
         elif lamp_type in ("wall_box", "wall_round"):

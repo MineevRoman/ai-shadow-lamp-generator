@@ -71,6 +71,7 @@ class LampGeometryConfig(BaseModel):
         "cylinder"
     )
     assembly_mode: Literal["split-parts", "single-body"] = "split-parts"
+    power_mode: Literal["wired", "battery_3aaa"] = "wired"
     led_preset: str = "led_tealight_38mm"
     inner_radius_mm: float = Field(default=36.0, ge=22.0, le=120.0)
     wall_thickness_mm: float = Field(default=1.6, ge=1.2, le=5.0)
@@ -114,6 +115,13 @@ class LampGeometryConfig(BaseModel):
         if self.lamp_type == "wall_hex":
             return 3.5
         return 2.4 if self.lamp_type in ("wall_mount", "wall_box", "wall_round") else 0.0
+
+    @property
+    def wall_hex_battery_box_height_mm(self) -> float:
+        """Height of the optional rear 3xAAA battery compartment under wall_hex base."""
+        if self.lamp_type == "wall_hex" and self.power_mode == "battery_3aaa":
+            return 16.5
+        return 0.0
 
     @property
     def wall_hex_outer_circumradius_mm(self) -> float:

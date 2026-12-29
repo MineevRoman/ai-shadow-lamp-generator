@@ -242,3 +242,50 @@ def test_wall_hex_capless_mode(tmp_path: Path) -> None:
     loaded_3mf = trimesh.load(run_dir / "lamp_assembly.3mf", file_type="3mf")
     assert isinstance(loaded_3mf, trimesh.Scene)
     assert len(loaded_3mf.geometry) == 9
+
+
+def test_wall_hex_battery_3aaa_mode(tmp_path: Path) -> None:
+    """Verify wall_hex battery_3aaa produces watertight rear battery box + cover and IoU >= 0.92."""
+    cfg = PipelineConfig(
+        silhouette=SilhouetteConfig(
+            ai_mode="never",
+            polarity="light_silhouette",
+            canvas_resolution=512,
+            window_margin_ratio=0.04,
+            simplify_tolerance_mm=0.08,
+        ),
+        geometry=LampGeometryConfig(
+            lamp_type="wall_hex",
+            assembly_mode="split-parts",
+            power_mode="battery_3aaa",
+            led_preset="smd_point_1mm",
+            inner_radius_mm=34.0,
+            total_height_mm=92.5,
+            led_z_mm=80.5,
+            bottom_collar_height_mm=22.0,
+            projection_width_mm=1000.0,
+            include_cap=False,
+        ),
+    )
+    artifacts = build_lamp(MANDALA_IMG, cfg)
+    run_dir, report = export_run(
+        artifacts, run_id="hex-mandala-3aaa", outputs_dir=tmp_path / "outputs"
+    )
+    assert report["metrics"]["power_mode"] == "battery_3aaa"
+    assert report["metrics"]["all_meshes_watertight"] is True
+    assert report["metrics"]["all_single_component"] is True
+    assert report["metrics"]["passed_optical_gate"] is True
+    assert float(report["metrics"]["stencil_iou"]) >= 0.92
+
+    for fname in ("battery_box.stl", "battery_cover.stl", "base.stl", "led_glare_cap.stl"):
+        mesh = trimesh.load_mesh(run_dir / fname, file_type="stl")
+        chk = validate_mesh(mesh, name=fname, strict=True)
+        assert chk.is_watertight
+        assert chk.connected_components == 1
+        assert chk.z_min_mm >= -1e-2
+
+    loaded_3mf = trimesh.load(run_dir / "lamp_assembly.3mf", file_type="3mf")
+    assert isinstance(loaded_3mf, trimesh.Scene)
+    assert len(loaded_3mf.geometry) == 11
+    assert loaded_3mf.extents[0] <= 256.0
+    assert loaded_3mf.extents[1] <= 256.0

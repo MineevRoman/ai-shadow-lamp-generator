@@ -131,6 +131,16 @@ def export_run(
                 artifacts.led_glare_cap_print, name="led_glare_cap", strict=True
             )
             mesh_reports["led_glare_cap"] = gcap_check.to_dict()
+        if artifacts.battery_box_print is not None:
+            bbox_check = validate_mesh(
+                artifacts.battery_box_print, name="battery_box", strict=True
+            )
+            mesh_reports["battery_box"] = bbox_check.to_dict()
+        if artifacts.battery_cover_print is not None:
+            bcov_check = validate_mesh(
+                artifacts.battery_cover_print, name="battery_cover", strict=True
+            )
+            mesh_reports["battery_cover"] = bcov_check.to_dict()
         if artifacts.wire_spine_print is not None:
             spine_check = validate_mesh(
                 artifacts.wire_spine_print, name="wire_spine", strict=True
@@ -167,6 +177,14 @@ def export_run(
             gcap_stl = run_dir / "led_glare_cap.stl"
             artifacts.led_glare_cap_print.export(gcap_stl, file_type="stl")
             exported_files["led_glare_cap_stl"] = "led_glare_cap.stl"
+        if artifacts.battery_box_print is not None:
+            bbox_stl = run_dir / "battery_box.stl"
+            artifacts.battery_box_print.export(bbox_stl, file_type="stl")
+            exported_files["battery_box_stl"] = "battery_box.stl"
+        if artifacts.battery_cover_print is not None:
+            bcov_stl = run_dir / "battery_cover.stl"
+            artifacts.battery_cover_print.export(bcov_stl, file_type="stl")
+            exported_files["battery_cover_stl"] = "battery_cover.stl"
         if artifacts.wire_spine_print is not None:
             spine_stl = run_dir / "wire_spine.stl"
             artifacts.wire_spine_print.export(spine_stl, file_type="stl")
@@ -188,56 +206,42 @@ def export_run(
     scene = trimesh.Scene()
     if is_wall_hex:
         gap_mm = 8.0
-        base_plate = artifacts.base_mesh.copy()
+        # Top row: base + optional cap + optional battery_box (1..3 hex bodies side-by-side)
+        top_row_parts: list[tuple[str, trimesh.Trimesh]] = [("base", artifacts.base_mesh)]
         if artifacts.cap_mesh_print is not None:
-            cap_plate = artifacts.cap_mesh_print.copy()
-            # Top row: base (left) and cap (right)
-            row1_w = float(base_plate.extents[0]) + gap_mm + float(cap_plate.extents[0])
-            row1_h = max(float(base_plate.extents[1]), float(cap_plate.extents[1]))
-            base_cx = -row1_w / 2.0 + float(base_plate.extents[0]) / 2.0
-            cap_cx = row1_w / 2.0 - float(cap_plate.extents[0]) / 2.0
-            row1_cy = row1_h / 2.0 + gap_mm
-            base_plate.apply_translation(
+            top_row_parts.append(("cap", artifacts.cap_mesh_print))
+        if artifacts.battery_box_print is not None:
+            top_row_parts.append(("battery_box", artifacts.battery_box_print))
+        row1_w = sum(float(m.extents[0]) for _, m in top_row_parts) + gap_mm * (
+            len(top_row_parts) - 1
+        )
+        row1_h = max(float(m.extents[1]) for _, m in top_row_parts)
+        row1_cy = row1_h / 2.0 + gap_mm
+        cur_x = -row1_w / 2.0
+        for part_name, part_mesh in top_row_parts:
+            p_copy = part_mesh.copy()
+            pw = float(p_copy.extents[0])
+            cx = cur_x + pw / 2.0
+            p_copy.apply_translation(
                 [
-                    base_cx
-                    - 0.5 * (float(base_plate.bounds[0, 0]) + float(base_plate.bounds[1, 0])),
-                    row1_cy
-                    - 0.5 * (float(base_plate.bounds[0, 1]) + float(base_plate.bounds[1, 1])),
-                    -float(base_plate.bounds[0, 2]),
+                    cx - 0.5 * (float(p_copy.bounds[0, 0]) + float(p_copy.bounds[1, 0])),
+                    row1_cy - 0.5 * (float(p_copy.bounds[0, 1]) + float(p_copy.bounds[1, 1])),
+                    -float(p_copy.bounds[0, 2]),
                 ]
             )
-            cap_plate.apply_translation(
-                [
-                    cap_cx
-                    - 0.5 * (float(cap_plate.bounds[0, 0]) + float(cap_plate.bounds[1, 0])),
-                    row1_cy
-                    - 0.5 * (float(cap_plate.bounds[0, 1]) + float(cap_plate.bounds[1, 1])),
-                    -float(cap_plate.bounds[0, 2]),
-                ]
-            )
-            scene.add_geometry(base_plate, node_name="base", geom_name="base")
-            scene.add_geometry(cap_plate, node_name="cap", geom_name="cap")
-        else:
-            row1_h = float(base_plate.extents[1])
-            row1_cy = row1_h / 2.0 + gap_mm
-            base_plate.apply_translation(
-                [
-                    -0.5 * (float(base_plate.bounds[0, 0]) + float(base_plate.bounds[1, 0])),
-                    row1_cy
-                    - 0.5 * (float(base_plate.bounds[0, 1]) + float(base_plate.bounds[1, 1])),
-                    -float(base_plate.bounds[0, 2]),
-                ]
-            )
-            scene.add_geometry(base_plate, node_name="base", geom_name="base")
+            scene.add_geometry(p_copy, node_name=part_name, geom_name=part_name)
+            cur_x += pw + gap_mm
 
-        # Bottom rows: 6 flat panels in 2 compact rows of 3 + small LED hardware beside them
+        # Bottom rows: 6 flat panels in 2 compact rows of 3 + small LED/battery hardware beside them
         p_ext_x = max(float(p.extents[0]) for p in artifacts.panel_meshes_print)
         p_ext_y = max(float(p.extents[1]) for p in artifacts.panel_meshes_print)
         aux_parts: list[tuple[str, trimesh.Trimesh]] = []
-        if artifacts.led_collar_print is not None:
-            aux_parts.append(("led_collar", artifacts.led_collar_print))
+        if artifacts.battery_cover_print is not None:
+            aux_parts.append(("battery_cover", artifacts.battery_cover_print))
         if artifacts.led_glare_cap_print is not None:
             aux_parts.append(("led_glare_cap", artifacts.led_glare_cap_print))
+        if artifacts.led_collar_print is not None:
+            aux_parts.append(("led_collar", artifacts.led_collar_print))
         elif artifacts.wire_spine_print is not None:
             aux_parts.append(("wire_spine", artifacts.wire_spine_print))
         aux_w = max((float(m.extents[0]) for _, m in aux_parts), default=0.0)
@@ -299,7 +303,13 @@ def export_run(
     is_wall_mount = geo.lamp_type in ("wall_mount", "wall_box", "wall_round", "wall_hex")
     extra_occluders: list[trimesh.Trimesh] = []
     if is_wall_hex:
-        extra_occluders.append(artifacts.base_mesh)
+        extra_occluders.append(
+            artifacts.base_mesh_world
+            if artifacts.base_mesh_world is not None
+            else artifacts.base_mesh
+        )
+        if artifacts.battery_box_world is not None:
+            extra_occluders.append(artifacts.battery_box_world)
         if artifacts.cap_mesh_world is not None:
             extra_occluders.append(artifacts.cap_mesh_world)
 

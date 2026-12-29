@@ -82,6 +82,8 @@ def promote_run(
         "cap.stl",
         "led_collar.stl",
         "led_glare_cap.stl",
+        "battery_box.stl",
+        "battery_cover.stl",
         "wire_spine.stl",
         "panel_1.stl",
         "panel_2.stl",
