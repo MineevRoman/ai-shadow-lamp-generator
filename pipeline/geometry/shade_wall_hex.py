@@ -1,22 +1,19 @@
-"""Modular flat-print hexagonal wall shadow lamp (base + LED cap + C-frame spine + 6 panels).
+"""Modular flat-print hexagonal wall shadow lamp (base w/ central LED post + optional cap).
 
 Uses a pointy-top regular hexagon (vertices at 30, 90, 150, 210, 270, 330 deg) so:
   - The bottom vertex sits strictly at 270 deg (-Y, 6 o'clock), aligned with the power cord.
-  - All 9 printable parts rest dead flat on Z=0 and print with zero supports:
+  - All printable parts rest dead flat on Z=0 and print with zero supports:
       * ``base.stl``: chamfered hexagonal backplate with a single top keyhole nail hanger,
-        360-deg panel seating groove, a 47 mm rigid guide channel for the C-frame spine foot,
-        and a clean side wire exit notch right at the wire-spine corner (flat solid bottom
-        for tape mounting, no center hole or side screw holes).
-      * ``cap.stl``: lightweight architectural chamfered front cover printed face-down on Z=0
-        with central rear-facing (-Z) LED pocket (anti-glare) and a 47 mm long rigid channel
-        reaching right up to the center LED boss so the cap locks rock-solid with zero sag.
-      * ``wire_spine.stl``: one-piece flat-printed C-frame structural spine with 46 mm bottom
-        foot, 47 mm top arm (100% behind LED -> zero shadow), 45-deg root gussets, slim
-        ray-tapered vertical web (2.2 -> 2.75 mm x 13 mm deep), and continuous side-open wire
-        channel. Placed at the bottom (270 deg) unless a lower corner is strongly hidden in
-        solid dark shadow (>= 55% coverage).
-      * ``panel_1.stl`` .. ``panel_6.stl``: 6 mitered flat stencil walls carved via true 3D
-        ray frustums anchored at L=(0,0,led_z_mm), laid flat on Z=0 (zero overhangs > 45 deg).
+        360-deg panel seating groove, an integrated central hollow vertical LED post with a
+        stepped top spigot + 5mm LED seat, and a clean internal wire channel exiting at the
+        bottom 270-deg corner (flat solid bottom for double-sided tape).
+      * ``led_collar.stl``: slim locking ring that slides down over a clear LED sleeve onto
+        the central post spigot to clamp the bulb securely at L=(0, 0, led_z_mm).
+      * ``cap.stl`` (optional, when ``include_cap=True``): lightweight architectural chamfered
+        front cover printed face-down on Z=0 with a 360-deg panel-locking groove.
+      * ``panel_1.stl`` .. ``panel_6.stl``: 6 identical-width mitered flat stencil walls carved
+        via true 3D ray frustums anchored at L=(0, 0, led_z_mm), laid flat on Z=0 (zero
+        overhangs > 45 deg, zero corner wire-spine shadow gap).
 """
 
 from __future__ import annotations
@@ -33,6 +30,7 @@ from build123d import (
     Box,
     BuildPart,
     BuildSketch,
+    Circle,
     Cylinder,
     Locations,
     Mode,
@@ -46,7 +44,7 @@ from build123d import Polygon as BdPolygon
 from scipy.spatial import cKDTree
 from shapely.geometry import Polygon
 
-from pipeline.config import LampGeometryConfig, get_led_preset
+from pipeline.config import LampGeometryConfig
 from pipeline.geometry.manifold_ops import (
     boolean_subtract_many,
     boolean_union_many,
@@ -63,11 +61,25 @@ PANEL_NORMAL_ANGLES_DEG: tuple[float, ...] = (60.0, 120.0, 180.0, 240.0, 300.0, 
 CORNER_ANGLES_DEG: tuple[float, ...] = (30.0, 90.0, 150.0, 210.0, 270.0, 330.0)
 BOTTOM_CORNER_INDEX = 4  # 270 deg (-Y)
 
-SPINE_WIDTH_IN_MM = 2.2
-SPINE_WIDTH_OUT_MM = 2.2
-SPINE_WIDTH_MM = 2.2
-SPINE_DEPTH_MM = 10.5
-SPINE_ARM_INNER_R_MM = 8.5  # reaches right up to the central LED boss (48 mm engagement!)
+# Central hollow LED post dimensions (casts zero shadow outside inner dead-zone hexagon)
+LED_POST_ROOT_RADIUS_MM = 8.0
+LED_POST_SHAFT_RADIUS_MM = 4.2   # 8.4 mm OD main column (rigid up to 60+ mm height)
+LED_POST_SPIGOT_RADIUS_MM = 3.4  # 6.8 mm OD top spigot for clear sleeve + collar ring
+LED_POST_SPIGOT_HEIGHT_MM = 4.0
+LED_POST_BORE_RADIUS_MM = 2.0    # 4.0 mm ID wire passage (>= 1.4 mm wall everywhere)
+LED_POST_BULB_SEAT_RADIUS_MM = 2.65  # 5.3 mm direct seat for 5mm dome LED
+LED_POST_BULB_SEAT_DEPTH_MM = 2.2
+LED_POST_TOP_CLEARANCE_MM = 6.0  # post ends 6.0 mm below optical emitter center L
+LED_COLLAR_INNER_RADIUS_MM = 3.8  # 7.6 mm ID slides over sleeve onto 6.8 mm spigot
+LED_COLLAR_OUTER_RADIUS_MM = 5.4  # 10.8 mm OD (1.6 mm wall >= 1.2 mm DFM minimum)
+LED_COLLAR_HEIGHT_MM = 3.6
+LED_GLARE_CAP_RADIUS_MM = 8.5    # 17.0 mm OD round glare-shield disc above LED
+LED_GLARE_CAP_DISC_H_MM = 2.0    # solid opaque front disc (chamfered)
+LED_GLARE_CAP_SOCKET_ID_R_MM = 3.9  # 7.8 mm ID press-fit onto clear LED tube
+LED_GLARE_CAP_SOCKET_OD_R_MM = 5.5  # 11.0 mm OD (1.6 mm wall)
+LED_GLARE_CAP_SOCKET_H_MM = 3.2
+HEX_GROOVE_FLOOR_Z_MM = 2.0      # recessed groove floor (keeps 2.0 mm solid tape-ready base)
+HEX_GROOVE_DEPTH_MM = 3.2        # 3.2 mm deep panel grip with rim top at Z=5.2 mm!
 
 
 @dataclass(slots=True)
@@ -75,10 +87,12 @@ class WallHexBuildResult:
     """Complete assembled and print-ready meshes for a wall_hex lamp."""
 
     base_mesh: trimesh.Trimesh
-    cap_mesh_world: trimesh.Trimesh
-    cap_mesh_print: trimesh.Trimesh
-    wire_spine_world: trimesh.Trimesh
-    wire_spine_print: trimesh.Trimesh
+    cap_mesh_world: trimesh.Trimesh | None
+    cap_mesh_print: trimesh.Trimesh | None
+    led_collar_print: trimesh.Trimesh
+    led_glare_cap_print: trimesh.Trimesh
+    wire_spine_world: trimesh.Trimesh | None
+    wire_spine_print: trimesh.Trimesh | None
     panel_meshes_world: list[trimesh.Trimesh]
     panel_meshes_print: list[trimesh.Trimesh]
     shade_mesh_world: trimesh.Trimesh
@@ -139,14 +153,6 @@ def select_hex_wire_corner(
     if scores[best_lower] >= 0.55:
         return best_lower
     return BOTTOM_CORNER_INDEX
-
-
-def _spine_radial_bounds(cfg: LampGeometryConfig) -> tuple[float, float]:
-    """Return (r_in, r_out) radial span of the vertical wire-spine web."""
-    r_corner_out = cfg.wall_hex_outer_circumradius_mm
-    r_out = r_corner_out - 1.2
-    r_in = r_out - SPINE_DEPTH_MM
-    return r_in, r_out
 
 
 def _panel_world_to_print_matrix(
@@ -345,157 +351,112 @@ def _ensure_single_component_flat_panel(
     return current, bridges_added
 
 
-def build_wall_hex_wire_spine(
-    cfg: LampGeometryConfig,
-    wire_corner_angle_deg: float,
-) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
-    """Build a rock-solid flat-printed C-frame structural spine with continuous wire groove.
-
-    Shape (extruded along Y in local XZ plane so one flat face lies dead flat on Z_print = 0):
-      - Bottom horizontal foot (47 mm long, Z in [2.4, 8.6], hidden inside base.stl) with
-        an M3 self-tapping screw pilot hole for permanent rock-solid locking.
-      - Slim vertical ray-aligned web (2.6 mm wide x 13.0 mm radially deep, Z in [8.6, 50.0])
-        with 45-deg root gussets hidden inside the base/cap dead zones.
-      - Top horizontal cantilever arm (47 mm long, Z in [50.0, 56.2], strictly behind LED
-        plane Z = 48.0 -> ZERO shadow!) engaging the full-length channel on cap.stl right up
-        to the central LED boss.
-      - Continuous side-open wire groove (1.45 mm deep x 3.2 mm wide) running along the entire
-        C-profile from base cable entry -> vertical web -> central LED pocket.
-    """
-    r_in, r_out = _spine_radial_bounds(cfg)
-    r_arm_in = SPINE_ARM_INNER_R_MM
-    z_foot_bot = 3.3  # rests cleanly above solid floor (separating rear cable slot at Z<=2.2)
-    z_foot_top = 8.9  # sits inside base.stl dead-shadow channel
-    z_arm_bot = max(cfg.led_z_mm + 2.0, cfg.wall_hex_cap_inner_z_mm - 6.4)  # >= 50.0 mm
-    z_arm_top = cfg.wall_hex_cap_inner_z_mm - 0.2  # 56.3 mm (seats flush on cap ceiling)
-
-    # Uniform slim 2.2 mm thickness in Y so the entire C-frame lies 100% flat on Z_print = 0
-    # with minimal shadow (~2.7 deg) and continuous longitudinal layer strength!
-    spine_t = SPINE_WIDTH_MM
-    gusset = 3.0  # 45-deg stress-relief root gussets hidden inside base & cap zones
-
+def build_wall_hex_led_collar() -> trimesh.Trimesh:
+    """Build the slim flat-printed retention ring that locks the LED sleeve onto the post."""
     with BuildPart() as part:
-        # 1. One-piece C-frame profile in Plane.XZ extruded symmetrically in Y ([-t/2, +t/2])
-        with BuildSketch(Plane.XZ):
-            BdPolygon(
-                [
-                    # Bottom foot (47 mm long into base.stl)
-                    (r_arm_in, z_foot_bot),
-                    (r_out, z_foot_bot),
-                    # Outer vertical spine edge
-                    (r_out, z_arm_top),
-                    # Top arm (47 mm long into cap.stl, strictly behind LED Z=48!)
-                    (r_arm_in, z_arm_top),
-                    (r_arm_in, z_arm_bot),
-                    (r_in - gusset, z_arm_bot),
-                    # 45-deg top root gusset
-                    (r_in, z_arm_bot - gusset),
-                    # Inner vertical spine edge
-                    (r_in, z_foot_top + gusset),
-                    # 45-deg bottom root gusset
-                    (r_in - gusset, z_foot_top),
-                    (r_arm_in, z_foot_top),
-                ],
-                align=None,
+        with Locations((0.0, 0.0, 0.0)):
+            Cylinder(
+                radius=LED_COLLAR_OUTER_RADIUS_MM,
+                height=LED_COLLAR_HEIGHT_MM,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.ADD,
             )
-        extrude(amount=spine_t / 2.0, both=True, mode=Mode.ADD)
-
-        # 2. Continuous C-shaped side-open wire groove (+Y face, 1.2 mm deep x 3.0 mm wide)
-        #    Leaves >= 1.0 mm solid backing wall everywhere; opens straight UP on print bed!
-        gw = 3.0
-        gr_v = r_out - 3.4  # vertical wire run inside the 10.5 mm deep web
-        gz_bot = 0.5 * (z_foot_bot + z_foot_top)
-        gz_top = 0.5 * (z_arm_bot + z_arm_top)
-        groove_depth = 1.20
-        y_cut_start = spine_t / 2.0 - groove_depth
-        # Horizontal bottom run spanning the full C-foot (r_arm_in -> r_out) so wire routes
-        # cleanly either straight out at 270 deg or inward to the 270 deg bottom corner exit
-        with Locations(
-            ((r_arm_in + r_out) / 2.0, y_cut_start + groove_depth / 2.0 + 0.3, gz_bot)
-        ):
-            Box(
-                (r_out - r_arm_in) + 1.0,
-                groove_depth + 0.6,
-                gw,
-                align=(Align.CENTER, Align.CENTER, Align.CENTER),
-                mode=Mode.SUBTRACT,
-            )
-        # Vertical web run
-        with Locations((gr_v, y_cut_start + groove_depth / 2.0 + 0.3, 0.5 * (gz_bot + gz_top))):
-            Box(
-                gw,
-                groove_depth + 0.6,
-                (gz_top - gz_bot) + gw,
-                align=(Align.CENTER, Align.CENTER, Align.CENTER),
-                mode=Mode.SUBTRACT,
-            )
-        # Horizontal top run (from vertical run straight to LED boss at r_arm_in)
-        with Locations(((r_arm_in + gr_v) / 2.0, y_cut_start + groove_depth / 2.0 + 0.3, gz_top)):
-            Box(
-                (gr_v - r_arm_in) + gw,
-                groove_depth + 0.6,
-                gw,
-                align=(Align.CENTER, Align.CENTER, Align.CENTER),
+            Cylinder(
+                radius=LED_COLLAR_INNER_RADIUS_MM,
+                height=LED_COLLAR_HEIGHT_MM + 0.6,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        stl_path = Path(tmpdir) / "wall_hex_wire_spine.stl"
+        stl_path = Path(tmpdir) / "wall_hex_led_collar.stl"
         export_stl(part.part, str(stl_path), tolerance=0.05, angular_tolerance=0.1)
         loaded = trimesh.load_mesh(stl_path, file_type="stl")
 
-    spine_local = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    collar = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    collar.apply_translation([0.0, 0.0, -float(collar.bounds[0, 2])])
+    return collar
 
-    # Print orientation: rotate +90 deg around X so flat backing face (Y = -t/2) sits dead flat
-    # on Z_print = 0 and the continuous C-shaped wire groove opens straight UP (+Z_print)!
-    rot_print = trimesh.transformations.rotation_matrix(math.radians(90.0), [1.0, 0.0, 0.0])
-    spine_print = spine_local.copy()
-    spine_print.apply_transform(rot_print)
-    center = 0.5 * (spine_print.bounds[0] + spine_print.bounds[1])
-    spine_print.apply_translation(
-        [-float(center[0]), -float(center[1]), -float(spine_print.bounds[0, 2])]
-    )
 
-    # World orientation: rotate around Z to wire_corner_angle_deg
-    rot_world = trimesh.transformations.rotation_matrix(
-        math.radians(wire_corner_angle_deg), [0.0, 0.0, 1.0]
-    )
-    spine_world = spine_local.copy()
-    spine_world.apply_transform(rot_world)
-    return spine_world, spine_print
+def build_wall_hex_led_glare_cap() -> trimesh.Trimesh:
+    """Build a sleek round glare-shield cap (Z > led_z -> zero wall shadow) printed face-down."""
+    chamfer = 0.6
+    disc_h = LED_GLARE_CAP_DISC_H_MM
+    sock_h = LED_GLARE_CAP_SOCKET_H_MM
+    r_disc = LED_GLARE_CAP_RADIUS_MM
+
+    with BuildPart() as part:
+        # Chamfered round front face resting flat on Z=0
+        with BuildSketch(Plane.XY.offset(0.0)):
+            Circle(radius=r_disc - chamfer)
+        with BuildSketch(Plane.XY.offset(chamfer)):
+            Circle(radius=r_disc)
+        loft(mode=Mode.ADD)
+
+        with Locations((0.0, 0.0, chamfer - 0.05)):
+            Cylinder(
+                radius=r_disc,
+                height=(disc_h - chamfer) + 0.05,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.ADD,
+            )
+
+        # Rear press-fit socket that slips onto the top of the transparent LED tube
+        with Locations((0.0, 0.0, disc_h - 0.2)):
+            Cylinder(
+                radius=LED_GLARE_CAP_SOCKET_OD_R_MM,
+                height=sock_h + 0.2,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.ADD,
+            )
+        with Locations((0.0, 0.0, disc_h)):
+            Cylinder(
+                radius=LED_GLARE_CAP_SOCKET_ID_R_MM,
+                height=sock_h + 0.6,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        stl_path = Path(tmpdir) / "wall_hex_led_glare_cap.stl"
+        export_stl(part.part, str(stl_path), tolerance=0.05, angular_tolerance=0.1)
+        loaded = trimesh.load_mesh(stl_path, file_type="stl")
+
+    cap = manifold_to_trimesh(trimesh_to_manifold(loaded))
+    cap.apply_translation([0.0, 0.0, -float(cap.bounds[0, 2])])
+    return cap
 
 
 def build_wall_hex_base(
     cfg: LampGeometryConfig,
-    wire_corner_angle_deg: float,
+    wire_corner_angle_deg: float = 270.0,
 ) -> trimesh.Trimesh:
-    """Build the flush chamfered pointy-top hexagonal backplate resting flat on Z = 0."""
-    plate_h = cfg.wall_mount_plate_height_mm
-    groove_h = 3.5
+    """Build low-profile chamfered pointy-top hex backplate with integrated central LED post."""
+    del wire_corner_angle_deg  # wire always exits cleanly at bottom 270 deg (-Y) corner
+    groove_floor_z = HEX_GROOVE_FLOOR_Z_MM  # 2.0 mm solid floor under panel groove
+    groove_h = HEX_GROOVE_DEPTH_MM          # 3.2 mm deep panel grip -> rim top at Z=5.2 mm!
+    rim_top_z = groove_floor_z + groove_h   # 5.2 mm (< 5.5 mm bottom collar -> minimal dead zone)
+    plate_h = min(4.2, rim_top_z - 0.8)     # 4.2 mm solid center deck for keyhole hanger
     clear = cfg.clearance_mm
     a_in = cfg.inner_radius_mm
     a_out = cfg.outer_radius_mm
     a_base_out = cfg.wall_hex_base_outer_apothem_mm
-    chamfer = 1.4
+    chamfer = 1.0
 
     g_in = a_in - clear
     g_out = a_out + clear
-    inner_lip_in = g_in - 2.6
+    inner_lip_in = g_in - 2.2
 
-    _, r_sp_out = _spine_radial_bounds(cfg)
-    r_arm_in = SPINE_ARM_INNER_R_MM
-    foot_len = r_sp_out - r_arm_in  # ~47 mm long rigid floor track!
-    foot_r_mid = 0.5 * (r_arm_in + r_sp_out)
-    spine_t = SPINE_WIDTH_MM
-    # Snug press-fit track (0.18 mm per side) along the entire 47 mm foot -> zero tilt/wobble!
-    track_w = spine_t + 0.36
-    track_wall_w = track_w + 5.6  # 2.8 mm solid side ribs on both sides of the C-foot
-    track_z_top = plate_h + 4.0  # Z = 9.0 mm (stays strictly inside bottom collar dead-shadow)
-    mount_r = max(14.0, inner_lip_in * 0.60)
+    mount_r = max(14.5, min(inner_lip_in - 8.5, inner_lip_in * 0.62))
     r_base_corner = a_base_out / math.cos(math.radians(30.0))
 
+    # Central hollow LED post rising from base center to 5.0 mm below optical emitter L
+    z_post_top = max(plate_h + 12.0, cfg.led_z_mm - LED_POST_TOP_CLEARANCE_MM)
+    z_spigot_bot = z_post_top - LED_POST_SPIGOT_HEIGHT_MM
+    z_root_top = min(z_spigot_bot - 2.0, plate_h + 5.0)
+
     with BuildPart() as part:
-        # 1. Chamfered outer pointy-top hexagonal base body (Z in [0, plate_h + groove_h])
+        # 1. Low-profile chamfered pointy-top hex base body (Z in [0, rim_top_z=5.2 mm])
         with BuildSketch(Plane.XY.offset(0.0)):
             BdPolygon(_hex_vertices_2d(a_base_out - chamfer), align=None)
         with BuildSketch(Plane.XY.offset(chamfer)):
@@ -504,82 +465,86 @@ def build_wall_hex_base(
 
         with BuildSketch(Plane.XY.offset(chamfer)):
             BdPolygon(_hex_vertices_2d(a_base_out), align=None)
-        extrude(amount=plate_h + groove_h - chamfer, mode=Mode.ADD)
+        extrude(amount=rim_top_z - chamfer, mode=Mode.ADD)
 
-        # 2. Full 360-deg hexagonal panel-seating groove at Z in [plate_h, plate_h + groove_h]
-        with BuildSketch(Plane.XY.offset(plate_h)):
+        # 2. Recessed 360-deg hexagonal panel-seating groove at Z in [2.0, 5.2] (3.2 mm deep!)
+        with BuildSketch(Plane.XY.offset(groove_floor_z)):
             BdPolygon(_hex_vertices_2d(g_out), align=None)
         extrude(amount=groove_h + 0.6, mode=Mode.SUBTRACT)
 
-        with BuildSketch(Plane.XY.offset(plate_h - 0.1)):
+        with BuildSketch(Plane.XY.offset(groove_floor_z - 0.1)):
             BdPolygon(_hex_vertices_2d(g_in), align=None)
         extrude(amount=groove_h + 0.1, mode=Mode.ADD)
 
         with BuildSketch(Plane.XY.offset(plate_h)):
             BdPolygon(_hex_vertices_2d(inner_lip_in), align=None)
-        extrude(amount=groove_h + 0.6, mode=Mode.SUBTRACT)
+        extrude(amount=(rim_top_z - plate_h) + 0.6, mode=Mode.SUBTRACT)
 
-        # 3. Full-length 47 mm reinforced clamping rail for the C-frame wire_spine foot
-        with Locations(Rot(0.0, 0.0, wire_corner_angle_deg)):
-            with Locations((foot_r_mid - 0.6, 0.0, plate_h - 0.2)):
-                Box(
-                    foot_len + 2.4,
-                    track_wall_w,
-                    track_z_top - plate_h + 0.2,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.ADD,
-                )
+        # 3. Integrated central vertical LED post (conical root + 8.0 mm shaft + 6.8 mm spigot)
+        with BuildSketch(Plane.XY.offset(plate_h - 0.5)):
+            Circle(radius=LED_POST_ROOT_RADIUS_MM)
+        with BuildSketch(Plane.XY.offset(z_root_top)):
+            Circle(radius=LED_POST_SHAFT_RADIUS_MM)
+        loft(mode=Mode.ADD)
 
-        # 4. Top (+Y, 90 deg corner) orientation indicator notch in the inner retaining lip
-        r_top_notch = (g_in + inner_lip_in) / (2.0 * math.cos(math.radians(30.0))) - 1.5
-        with Locations((0.0, r_top_notch, plate_h - 0.1)):
-            Box(
-                4.2,
-                4.4,
-                groove_h + 0.7,
+        with Locations((0.0, 0.0, z_root_top - 0.5)):
+            Cylinder(
+                radius=LED_POST_SHAFT_RADIUS_MM,
+                height=(z_spigot_bot - z_root_top) + 0.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.ADD,
+            )
+
+        with Locations((0.0, 0.0, z_spigot_bot - 0.5)):
+            Cylinder(
+                radius=LED_POST_SPIGOT_RADIUS_MM,
+                height=LED_POST_SPIGOT_HEIGHT_MM + 0.5,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.ADD,
+            )
+
+        # 4. Central vertical wire bore (all the way down to rear wall channel Z=0) + 5mm LED seat
+        with Locations((0.0, 0.0, -0.1)):
+            Cylinder(
+                radius=LED_POST_BORE_RADIUS_MM,
+                height=z_post_top + 1.1,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((0.0, 0.0, z_post_top - LED_POST_BULB_SEAT_DEPTH_MM)):
+            Cylinder(
+                radius=LED_POST_BULB_SEAT_RADIUS_MM,
+                height=LED_POST_BULB_SEAT_DEPTH_MM + 0.6,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
 
-        # 5. 47 mm C-foot clamping channel (at wire_corner_angle_deg) + wire exit ALWAYS at
-        #    the bottom 270 deg corner (-Y, 6 o'clock, junction of base and the two bottom walls).
-        #    Bottom face Z=0 stays 100% solid and flat for double-sided tape!
-        with Locations(Rot(0.0, 0.0, wire_corner_angle_deg)):
-            # Deep 47 mm rectangular clamping slot (solid 3.2 mm floor underneath)
-            with Locations((foot_r_mid, 0.0, 3.2)):
-                Box(
-                    foot_len + 0.5,
-                    track_w,
-                    track_z_top - 2.6,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.SUBTRACT,
-                )
-            # Open inner end of clamping rail so wire exits freely into the base interior cavity
-            with Locations((r_arm_in - 1.5, 0.0, 3.2)):
-                Box(
-                    4.0,
-                    3.6,
-                    track_z_top - 2.6,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.SUBTRACT,
-                )
-
-        # Bottom-most corner (270 deg, -Y) wire exit opening through inner & outer rims
-        # (Z >= 3.2 mm keeps Z=0 bottom solid for tape; sits in dead-shadow below Z=9 mm collar)
-        r_inner_corner = inner_lip_in / math.cos(math.radians(30.0))
-        exit_r_start = r_inner_corner - 3.0
+        # 5. Hidden rear wall-side wire channel (Z in [0, 2.4] along 270 deg -Y):
+        #    Completely invisible from the front/interior of the lamp! Bridges cleanly at 3.6 mm
+        #    span without supports and keeps left/right rear faces flat for double-sided tape.
         exit_r_end = r_base_corner + 3.0
         with Locations(Rot(0.0, 0.0, 270.0)):
-            with Locations(((exit_r_start + exit_r_end) / 2.0, 0.0, 3.2)):
+            with Locations((exit_r_end / 2.0, 0.0, -0.1)):
                 Box(
-                    exit_r_end - exit_r_start,
-                    4.2,
-                    track_z_top - 2.6,
+                    exit_r_end + 1.0,
+                    3.6,
+                    2.5,
                     align=(Align.CENTER, Align.CENTER, Align.MIN),
                     mode=Mode.SUBTRACT,
                 )
 
-        # 6. Single top (+Y, 90 deg) keyhole nail hanger slot
+        # 6. Top (+Y, 90 deg corner) orientation indicator notch in the inner retaining lip
+        r_top_notch = (g_in + inner_lip_in) / (2.0 * math.cos(math.radians(30.0))) - 1.2
+        with Locations((0.0, r_top_notch, plate_h - 0.1)):
+            Box(
+                4.0,
+                4.0,
+                (rim_top_z - plate_h) + 0.7,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+
+        # 7. Single top (+Y, 90 deg) keyhole nail hanger slot (clear of central post root)
         with Locations((0.0, mount_r - 1.5, -0.1)):
             Cylinder(
                 radius=3.7,
@@ -599,7 +564,7 @@ def build_wall_hex_base(
             Box(
                 7.8,
                 6.4,
-                2.3,
+                2.0,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
@@ -616,14 +581,14 @@ def build_wall_hex_base(
 
 def build_wall_hex_cap(
     cfg: LampGeometryConfig,
-    wire_corner_angle_deg: float,
+    wire_corner_angle_deg: float = 270.0,
 ) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
-    """Build the lightweight decorative front cover with LED holder & 47 mm C-arm channel.
+    """Build the clean lightweight decorative front cover with 360-deg panel-locking groove.
 
     Returns ``(cap_world, cap_print)`` where ``cap_print`` lies face-down on Z = 0
     for zero-support printing and a clean matte PEI front finish.
     """
-    preset = get_led_preset(cfg.led_preset)
+    del wire_corner_angle_deg
     z_top = cfg.total_height_mm
     cap_t = cfg.front_cap_thickness_mm  # 3.5 mm solid opaque front face (lightweight & rigid)
     z_inner = cfg.wall_hex_cap_inner_z_mm
@@ -639,22 +604,6 @@ def build_wall_hex_cap(
     g_in = a_in - clear
     g_out = a_out + clear
     inner_lip_in = g_in - 2.6
-
-    _, r_sp_out = _spine_radial_bounds(cfg)
-    r_arm_in = SPINE_ARM_INNER_R_MM
-    arm_len = r_sp_out - r_arm_in  # ~47 mm long rigid cap track reaching to LED boss!
-    arm_r_mid = 0.5 * (r_arm_in + r_sp_out)
-    spine_t = SPINE_WIDTH_MM
-    track_w = spine_t + 0.36
-    track_wall_w = track_w + 5.6
-    # Channel walls extend 6.4 mm inward from cap ceiling (down to Z_world = 50.1 > led_z=48!)
-    arm_track_h = min(6.4, max(4.2, z_inner - (cfg.led_z_mm + 2.0)))
-
-    # Central LED boss extends from cap inner ceiling down to led_z_mm
-    boss_h = max(3.0, z_inner - cfg.led_z_mm)
-    boss_r = preset.pocket_diameter_mm / 2.0 + 2.4
-    max_pocket_depth = max(3.2, (z_top - 2.4) - cfg.led_z_mm)
-    eff_pocket_depth = min(preset.pocket_depth_mm, max_pocket_depth)
 
     with BuildPart() as part:
         # 1. Architectural chamfered outer pointy-top hexagonal shell (Z_p in [0, cap_t + lip_h])
@@ -692,61 +641,7 @@ def build_wall_hex_cap(
             BdPolygon(_hex_vertices_2d(inner_lip_in), align=None)
         extrude(amount=lip_h + 0.6, mode=Mode.SUBTRACT)
 
-        # 4. Full-length 47 mm reinforced clamping rail for the C-frame top arm
-        #    (mirrored Y for face-down flip; stays strictly behind Z = led_z + 2 -> zero shadow!)
-        print_wire_deg = (-wire_corner_angle_deg) % 360.0
-        with Locations(Rot(0.0, 0.0, print_wire_deg)):
-            with Locations((arm_r_mid - 0.6, 0.0, cap_t - 0.2)):
-                Box(
-                    arm_len + 2.4,
-                    track_wall_w,
-                    arm_track_h + 0.2,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.ADD,
-                )
-
-        # 5. Central LED holder boss rising into interior (Z_p in [cap_t, cap_t + boss_h])
-        with Locations((0.0, 0.0, cap_t - 0.2)):
-            Cylinder(
-                radius=boss_r,
-                height=boss_h + 0.2,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.ADD,
-            )
-
-        # 6. Recessed LED pocket open toward the wall (+Z_p in print frame = -Z_world)
-        pocket_start_zp = cap_t + boss_h - eff_pocket_depth
-        with Locations((0.0, 0.0, pocket_start_zp)):
-            Cylinder(
-                radius=preset.pocket_diameter_mm / 2.0,
-                height=eff_pocket_depth + 0.8,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-
-        # 7. Deep 47 mm C-arm clamping slot + radial wire exit into LED pocket (zero supports!)
-        groove_zp = max(2.2, min(cap_t - 1.2, pocket_start_zp))
-        with Locations(Rot(0.0, 0.0, print_wire_deg)):
-            # 47 mm snug channel gripping the C-frame top arm (solid >= 2.2 mm front wall intact)
-            with Locations((arm_r_mid, 0.0, max(2.2, cap_t - 0.4))):
-                Box(
-                    arm_len + 0.5,
-                    track_w,
-                    arm_track_h + 1.0,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.SUBTRACT,
-                )
-            # Wire transition channel connecting the inner end of the C-arm to the LED pocket
-            with Locations((r_arm_in / 2.0, 0.0, groove_zp)):
-                Box(
-                    r_arm_in + 2.0,
-                    3.4,
-                    (cap_t + max(boss_h, arm_track_h)) - groove_zp + 0.6,
-                    align=(Align.CENTER, Align.CENTER, Align.MIN),
-                    mode=Mode.SUBTRACT,
-                )
-
-        # 8. Top (+Y_world -> -Y_print) alignment indicator notch in inner retaining lip
+        # 4. Top (+Y_world -> -Y_print) alignment indicator notch in inner retaining lip
         r_top_notch = (g_in + inner_lip_in) / (2.0 * math.cos(math.radians(30.0))) - 1.5
         with Locations((0.0, -r_top_notch, cap_t - 0.1)):
             Box(
@@ -781,11 +676,11 @@ def build_wall_hex_lamp(
     min_bridge_width_mm: float = 1.4,
     no_bridges: bool = False,
 ) -> WallHexBuildResult:
-    """Build all 9 printable parts of the flat-print hexagonal wall shadow lamp."""
+    """Build all printable parts of the flat-print hexagonal wall shadow lamp."""
+    del repaired_solid_mask  # central LED post eliminates outer wire-spine selection
     a_in = cfg.inner_radius_mm
     a_out = cfg.outer_radius_mm
-    plate_h = cfg.wall_mount_plate_height_mm
-    z_bot = plate_h + 0.2
+    z_bot = HEX_GROOVE_FLOOR_Z_MM + 0.2
     z_collar = max(z_bot + 3.2, cfg.bottom_collar_height_mm)
     max_halo_r = cfg.projection_width_mm / 2.0
 
@@ -797,8 +692,7 @@ def build_wall_hex_lamp(
         z_top = cfg.wall_hex_cap_inner_z_mm - 0.3
         z_cut_top = cfg.led_z_mm - 2.5
 
-    inner_ratio = cfg.wall_hex_inner_shadow_circumradius_mm / max_halo_r
-    wire_corner_idx = select_hex_wire_corner(repaired_solid_mask, inner_ratio)
+    wire_corner_idx = BOTTOM_CORNER_INDEX
     wire_corner_angle_deg = CORNER_ANGLES_DEG[wire_corner_idx]
 
     min_halo_r = cfg.wall_hex_inner_shadow_apothem_mm
@@ -818,26 +712,20 @@ def build_wall_hex_lamp(
 
     tan30 = math.tan(math.radians(30.0))
     half_out = a_out * tan30
-    spine_trim = (SPINE_WIDTH_MM / 2.0) / math.cos(math.radians(30.0)) + 0.25
 
     panels_world: list[trimesh.Trimesh] = []
     panels_print: list[trimesh.Trimesh] = []
     total_panel_bridges = 0
 
     for k in range(6):
-        start_corner = k
-        end_corner = (k + 1) % 6
-        trim_start = spine_trim if start_corner == wire_corner_idx else 0.08
-        trim_end = spine_trim if end_corner == wire_corner_idx else 0.08
-
         slab = _build_mitered_panel_slab(
             panel_idx=k,
             a_in=a_in,
             a_out=a_out,
             z_bottom=z_bot,
             z_top=z_top,
-            trim_start_mm=trim_start,
-            trim_end_mm=trim_end,
+            trim_start_mm=0.08,
+            trim_end_mm=0.08,
         )
 
         active_box = _panel_local_box_world(
@@ -888,12 +776,14 @@ def build_wall_hex_lamp(
         panels_world.append(panel_w_final)
 
     base_mesh = build_wall_hex_base(cfg, wire_corner_angle_deg=wire_corner_angle_deg)
-    cap_world, cap_print = build_wall_hex_cap(cfg, wire_corner_angle_deg=wire_corner_angle_deg)
-    spine_world, spine_print = build_wall_hex_wire_spine(
-        cfg, wire_corner_angle_deg=wire_corner_angle_deg
-    )
+    led_collar_print = build_wall_hex_led_collar()
+    led_glare_cap_print = build_wall_hex_led_glare_cap()
+    if cfg.include_cap:
+        cap_world, cap_print = build_wall_hex_cap(cfg, wire_corner_angle_deg=wire_corner_angle_deg)
+    else:
+        cap_world, cap_print = None, None
 
-    shade_world = trimesh.util.concatenate([*panels_world, spine_world])
+    shade_world = trimesh.util.concatenate(panels_world)
     z_shift = -float(shade_world.bounds[0, 2])
     shade_print = shade_world.copy()
     shade_print.apply_translation([0.0, 0.0, z_shift])
@@ -903,8 +793,10 @@ def build_wall_hex_lamp(
         base_mesh=base_mesh,
         cap_mesh_world=cap_world,
         cap_mesh_print=cap_print,
-        wire_spine_world=spine_world,
-        wire_spine_print=spine_print,
+        led_collar_print=led_collar_print,
+        led_glare_cap_print=led_glare_cap_print,
+        wire_spine_world=None,
+        wire_spine_print=None,
         panel_meshes_world=panels_world,
         panel_meshes_print=panels_print,
         shade_mesh_world=shade_world,

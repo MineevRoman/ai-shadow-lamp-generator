@@ -43,6 +43,17 @@ uv run silhouette-forge build source/my_art.png \
   --lamp-type box \
   --led-preset point_led_5mm
 
+# Настенный гексагон 360° (6 плоских панелей + центральный столб LED + круглая закрывашка)
+# Версия без передней крышки (--no-cap):
+uv run ai-shadow-lamp build source/spartan_omega_360_stencil.png \
+  --lamp-type wall_hex \
+  --polarity dark_shadow \
+  --ai-mode never \
+  --led-preset smd_point_1mm \
+  --projection-width-mm 1000 \
+  --no-cap \
+  --run-id wall-hex-spartan-omega-360-nocap
+
 # Настенная лампа 360° с круговым узором (крепление на замочную скважину + M4 и байонет)
 uv run ai-shadow-lamp build source/examples/circular_mandala.png \
   --lamp-type wall_mount \
@@ -118,6 +129,12 @@ uv run ai-shadow-lamp serve --host 127.0.0.1 --port 8000
 ├── source/
 │   ├── examples/                     # Эталонные входные изображения
 │   ├── presets/led_presets.yaml      # Аппаратные пресеты посадочных мест и излучателей LED
+│   └── prompts/                      # Шаблоны промптов и правила генерации трафаретов (image_generation_rules.md)
+├── docs/
+│   ├── wall-hex-assembly.md          # Сборка гексагон-лампы (столб LED, прозрачная трубка, закрывашка, панели 1..6)
+│   ├── printing-guide.md             # Руководство по 3D-печати и безопасности LED
+│   ├── user-guide.md                 # Полное руководство пользователя
+│   └── math-and-optics.md            # Оптика обратной проекции и симуляция тени
 │   └── prompts/silhouette_cleanup.md # Шаблоны промптов для подготовки чистых Ч/Б силуэтов
 ├── outputs/<run_id>/                 # Временные артефакты генерации (в .gitignore)
 ├── production/<name>/                # Проверенные финальные релизы (STL, 3MF, SVG, manifest.json)

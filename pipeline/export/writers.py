@@ -118,9 +118,19 @@ def export_run(
 
     is_wall_hex = geo.lamp_type == "wall_hex" and len(artifacts.panel_meshes_print) == 6
     if is_wall_hex:
-        assert artifacts.cap_mesh_print is not None
-        cap_check = validate_mesh(artifacts.cap_mesh_print, name="cap", strict=True)
-        mesh_reports["cap"] = cap_check.to_dict()
+        if artifacts.cap_mesh_print is not None:
+            cap_check = validate_mesh(artifacts.cap_mesh_print, name="cap", strict=True)
+            mesh_reports["cap"] = cap_check.to_dict()
+        if artifacts.led_collar_print is not None:
+            collar_check = validate_mesh(
+                artifacts.led_collar_print, name="led_collar", strict=True
+            )
+            mesh_reports["led_collar"] = collar_check.to_dict()
+        if artifacts.led_glare_cap_print is not None:
+            gcap_check = validate_mesh(
+                artifacts.led_glare_cap_print, name="led_glare_cap", strict=True
+            )
+            mesh_reports["led_glare_cap"] = gcap_check.to_dict()
         if artifacts.wire_spine_print is not None:
             spine_check = validate_mesh(
                 artifacts.wire_spine_print, name="wire_spine", strict=True
@@ -145,10 +155,18 @@ def export_run(
     }
 
     if is_wall_hex:
-        assert artifacts.cap_mesh_print is not None
-        cap_stl = run_dir / "cap.stl"
-        artifacts.cap_mesh_print.export(cap_stl, file_type="stl")
-        exported_files["cap_stl"] = "cap.stl"
+        if artifacts.cap_mesh_print is not None:
+            cap_stl = run_dir / "cap.stl"
+            artifacts.cap_mesh_print.export(cap_stl, file_type="stl")
+            exported_files["cap_stl"] = "cap.stl"
+        if artifacts.led_collar_print is not None:
+            collar_stl = run_dir / "led_collar.stl"
+            artifacts.led_collar_print.export(collar_stl, file_type="stl")
+            exported_files["led_collar_stl"] = "led_collar.stl"
+        if artifacts.led_glare_cap_print is not None:
+            gcap_stl = run_dir / "led_glare_cap.stl"
+            artifacts.led_glare_cap_print.export(gcap_stl, file_type="stl")
+            exported_files["led_glare_cap_stl"] = "led_glare_cap.stl"
         if artifacts.wire_spine_print is not None:
             spine_stl = run_dir / "wire_spine.stl"
             artifacts.wire_spine_print.export(spine_stl, file_type="stl")
@@ -169,43 +187,62 @@ def export_run(
     assembly_3mf = run_dir / "lamp_assembly.3mf"
     scene = trimesh.Scene()
     if is_wall_hex:
-        assert artifacts.cap_mesh_print is not None
         gap_mm = 8.0
         base_plate = artifacts.base_mesh.copy()
-        cap_plate = artifacts.cap_mesh_print.copy()
-        # Top row: base (left) and cap (right)
-        row1_w = float(base_plate.extents[0]) + gap_mm + float(cap_plate.extents[0])
-        row1_h = max(float(base_plate.extents[1]), float(cap_plate.extents[1]))
-        base_cx = -row1_w / 2.0 + float(base_plate.extents[0]) / 2.0
-        cap_cx = row1_w / 2.0 - float(cap_plate.extents[0]) / 2.0
-        row1_cy = row1_h / 2.0 + gap_mm
-        base_plate.apply_translation(
-            [
-                base_cx - 0.5 * (float(base_plate.bounds[0, 0]) + float(base_plate.bounds[1, 0])),
-                row1_cy - 0.5 * (float(base_plate.bounds[0, 1]) + float(base_plate.bounds[1, 1])),
-                -float(base_plate.bounds[0, 2]),
-            ]
-        )
-        cap_plate.apply_translation(
-            [
-                cap_cx - 0.5 * (float(cap_plate.bounds[0, 0]) + float(cap_plate.bounds[1, 0])),
-                row1_cy - 0.5 * (float(cap_plate.bounds[0, 1]) + float(cap_plate.bounds[1, 1])),
-                -float(cap_plate.bounds[0, 2]),
-            ]
-        )
-        scene.add_geometry(base_plate, node_name="base", geom_name="base")
-        scene.add_geometry(cap_plate, node_name="cap", geom_name="cap")
+        if artifacts.cap_mesh_print is not None:
+            cap_plate = artifacts.cap_mesh_print.copy()
+            # Top row: base (left) and cap (right)
+            row1_w = float(base_plate.extents[0]) + gap_mm + float(cap_plate.extents[0])
+            row1_h = max(float(base_plate.extents[1]), float(cap_plate.extents[1]))
+            base_cx = -row1_w / 2.0 + float(base_plate.extents[0]) / 2.0
+            cap_cx = row1_w / 2.0 - float(cap_plate.extents[0]) / 2.0
+            row1_cy = row1_h / 2.0 + gap_mm
+            base_plate.apply_translation(
+                [
+                    base_cx
+                    - 0.5 * (float(base_plate.bounds[0, 0]) + float(base_plate.bounds[1, 0])),
+                    row1_cy
+                    - 0.5 * (float(base_plate.bounds[0, 1]) + float(base_plate.bounds[1, 1])),
+                    -float(base_plate.bounds[0, 2]),
+                ]
+            )
+            cap_plate.apply_translation(
+                [
+                    cap_cx
+                    - 0.5 * (float(cap_plate.bounds[0, 0]) + float(cap_plate.bounds[1, 0])),
+                    row1_cy
+                    - 0.5 * (float(cap_plate.bounds[0, 1]) + float(cap_plate.bounds[1, 1])),
+                    -float(cap_plate.bounds[0, 2]),
+                ]
+            )
+            scene.add_geometry(base_plate, node_name="base", geom_name="base")
+            scene.add_geometry(cap_plate, node_name="cap", geom_name="cap")
+        else:
+            row1_h = float(base_plate.extents[1])
+            row1_cy = row1_h / 2.0 + gap_mm
+            base_plate.apply_translation(
+                [
+                    -0.5 * (float(base_plate.bounds[0, 0]) + float(base_plate.bounds[1, 0])),
+                    row1_cy
+                    - 0.5 * (float(base_plate.bounds[0, 1]) + float(base_plate.bounds[1, 1])),
+                    -float(base_plate.bounds[0, 2]),
+                ]
+            )
+            scene.add_geometry(base_plate, node_name="base", geom_name="base")
 
-        # Bottom rows: 6 flat panels in 2 compact rows of 3 + C-frame wire_spine beside them
+        # Bottom rows: 6 flat panels in 2 compact rows of 3 + small LED hardware beside them
         p_ext_x = max(float(p.extents[0]) for p in artifacts.panel_meshes_print)
         p_ext_y = max(float(p.extents[1]) for p in artifacts.panel_meshes_print)
-        sp_w = (
-            float(artifacts.wire_spine_print.extents[0])
-            if artifacts.wire_spine_print is not None
-            else 0.0
-        )
+        aux_parts: list[tuple[str, trimesh.Trimesh]] = []
+        if artifacts.led_collar_print is not None:
+            aux_parts.append(("led_collar", artifacts.led_collar_print))
+        if artifacts.led_glare_cap_print is not None:
+            aux_parts.append(("led_glare_cap", artifacts.led_glare_cap_print))
+        elif artifacts.wire_spine_print is not None:
+            aux_parts.append(("wire_spine", artifacts.wire_spine_print))
+        aux_w = max((float(m.extents[0]) for _, m in aux_parts), default=0.0)
         grid_w = 3.0 * p_ext_x + 2.0 * gap_mm
-        bot_total_w = grid_w + (gap_mm + sp_w if sp_w > 0.0 else 0.0)
+        bot_total_w = grid_w + (gap_mm + aux_w if aux_w > 0.0 else 0.0)
         grid_left = -bot_total_w / 2.0
         for idx, p_mesh in enumerate(artifacts.panel_meshes_print):
             row = idx // 3
@@ -222,18 +259,24 @@ def export_run(
             )
             pname = f"panel_{idx + 1}"
             scene.add_geometry(p_copy, node_name=pname, geom_name=pname)
-        if artifacts.wire_spine_print is not None:
-            sp_copy = artifacts.wire_spine_print.copy()
-            sp_x = grid_left + grid_w + gap_mm + sp_w / 2.0
-            sp_y = -(p_ext_y + gap_mm / 2.0)
-            sp_copy.apply_translation(
-                [
-                    sp_x - 0.5 * (float(sp_copy.bounds[0, 0]) + float(sp_copy.bounds[1, 0])),
-                    sp_y - 0.5 * (float(sp_copy.bounds[0, 1]) + float(sp_copy.bounds[1, 1])),
-                    -float(sp_copy.bounds[0, 2]),
-                ]
-            )
-            scene.add_geometry(sp_copy, node_name="wire_spine", geom_name="wire_spine")
+        if aux_parts:
+            aux_x = grid_left + grid_w + gap_mm + aux_w / 2.0
+            cur_y = -float(aux_parts[0][1].extents[1]) / 2.0
+            for aux_idx, (aux_name, aux_mesh) in enumerate(aux_parts):
+                aux_copy = aux_mesh.copy()
+                if aux_idx > 0:
+                    prev_h = float(aux_parts[aux_idx - 1][1].extents[1])
+                    cur_y -= prev_h / 2.0 + gap_mm + float(aux_copy.extents[1]) / 2.0
+                aux_copy.apply_translation(
+                    [
+                        aux_x
+                        - 0.5 * (float(aux_copy.bounds[0, 0]) + float(aux_copy.bounds[1, 0])),
+                        cur_y
+                        - 0.5 * (float(aux_copy.bounds[0, 1]) + float(aux_copy.bounds[1, 1])),
+                        -float(aux_copy.bounds[0, 2]),
+                    ]
+                )
+                scene.add_geometry(aux_copy, node_name=aux_name, geom_name=aux_name)
     else:
         base_plate = artifacts.base_mesh.copy()
         shade_plate = artifacts.shade_mesh_print.copy()

@@ -120,6 +120,7 @@ def cmd_build(
     lamp_center_y: float = typer.Option(0.5, min=0.05, max=0.95),
     subject_scale: float = typer.Option(1.0, min=0.35, max=2.0),
     no_bridges: bool = typer.Option(False, help="Drop detached islands instead of bridging"),
+    no_cap: bool = typer.Option(False, help="Omit front decorative cap (wall_hex capless mode)"),
     seam_stitch_px: int = typer.Option(0, min=0, max=24, help="Stitch narrow gaps (px)"),
     invert: bool = typer.Option(False),
     run_id: str | None = typer.Option(None, help="Output folder name under outputs/"),
@@ -146,16 +147,17 @@ def cmd_build(
         "wall_sector_center_deg": sector_center_deg,
         "wall_sector_mapping": sector_mapping,
         "repeat_count": repeat_count,
+        "include_cap": not no_cap,
     }
     if lamp_type == "wall_hex":
         sil_kwargs["window_margin_ratio"] = 0.04
         sil_kwargs["canvas_resolution"] = 768
         sil_kwargs["simplify_tolerance_mm"] = 0.06
-        eff_h = total_height_mm if total_height_mm is not None else 60.0
+        eff_h = total_height_mm if total_height_mm is not None else 76.0
         geo_kwargs["total_height_mm"] = eff_h
         geo_kwargs["led_z_mm"] = led_z_mm if led_z_mm is not None else max(32.0, eff_h - 12.0)
-        geo_kwargs["inner_radius_mm"] = inner_radius_mm if inner_radius_mm is not None else 48.0
-        geo_kwargs["bottom_collar_height_mm"] = 9.0
+        geo_kwargs["inner_radius_mm"] = inner_radius_mm if inner_radius_mm is not None else 34.0
+        geo_kwargs["bottom_collar_height_mm"] = 5.5
         geo_kwargs["top_rim_height_mm"] = 6.0
         geo_kwargs["assembly_mode"] = "split-parts"
     elif lamp_type in ("wall_box", "wall_round"):

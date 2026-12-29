@@ -80,6 +80,8 @@ def promote_run(
         "shade.stl",
         "base.stl",
         "cap.stl",
+        "led_collar.stl",
+        "led_glare_cap.stl",
         "wire_spine.stl",
         "panel_1.stl",
         "panel_2.stl",

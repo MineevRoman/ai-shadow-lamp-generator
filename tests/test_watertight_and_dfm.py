@@ -127,8 +127,8 @@ def test_promoter_accepts_valid_run_and_rejects_corrupted_run(tmp_path: Path) ->
         promote_run("valid-run", name="bad-mesh", outputs_dir=out_dir, production_dir=prod_dir)
 
 
-def test_wall_hex_flat_panels_led_cap_and_optical_gate(tmp_path: Path) -> None:
-    """Verify wall_hex produces 9 watertight Z=0 flat-printed parts and passes IoU >= 0.92."""
+def test_wall_hex_flat_panels_led_post_and_optical_gate(tmp_path: Path) -> None:
+    """Verify wall_hex produces 9 watertight Z=0 parts (central post + collar + cap) & IoU>=0.92."""
     cfg = PipelineConfig(
         silhouette=SilhouetteConfig(
             ai_mode="never",
@@ -146,6 +146,7 @@ def test_wall_hex_flat_panels_led_cap_and_optical_gate(tmp_path: Path) -> None:
             led_z_mm=48.0,
             bottom_collar_height_mm=9.0,
             projection_width_mm=700.0,
+            include_cap=True,
         ),
     )
     artifacts = build_lamp(MANDALA_IMG, cfg)
@@ -157,13 +158,16 @@ def test_wall_hex_flat_panels_led_cap_and_optical_gate(tmp_path: Path) -> None:
     assert metrics["all_meshes_watertight"] is True
     assert metrics["all_single_component"] is True
     assert metrics["passed_optical_gate"] is True
+    assert metrics["led_mount"] == "central_post"
+    assert metrics["include_cap"] is True
     assert float(metrics["stencil_iou"]) >= 0.92
     assert float(metrics["min_ray_elevation_deg"]) >= 7.0
 
     expected_parts = [
         "base.stl",
         "cap.stl",
-        "wire_spine.stl",
+        "led_collar.stl",
+        "led_glare_cap.stl",
         "panel_1.stl",
         "panel_2.stl",
         "panel_3.stl",
@@ -178,21 +182,63 @@ def test_wall_hex_flat_panels_led_cap_and_optical_gate(tmp_path: Path) -> None:
         assert chk.connected_components == 1
         assert chk.z_min_mm >= -1e-2
 
+    # Base includes central vertical LED post rising to led_z_mm - 6.0 mm
+    base_mesh = trimesh.load_mesh(run_dir / "base.stl", file_type="stl")
+    assert base_mesh.extents[2] >= cfg.geometry.led_z_mm - 6.5
+
     # All 6 flat panels lie flat on Z=0 with thin Z height == wall_thickness_mm
     for idx in range(1, 7):
         pm = trimesh.load_mesh(run_dir / f"panel_{idx}.stl", file_type="stl")
         assert pm.extents[2] <= cfg.geometry.wall_thickness_mm + 0.1
 
-    # Verify 3MF print plate has all 9 parts and fits on a 256x256 mm build plate
+    # Verify 3MF print plate has all 10 parts and fits on a 256x256 mm build plate
     loaded_3mf = trimesh.load(run_dir / "lamp_assembly.3mf", file_type="3mf")
     assert isinstance(loaded_3mf, trimesh.Scene)
-    assert len(loaded_3mf.geometry) == 9
+    assert len(loaded_3mf.geometry) == 10
     assert loaded_3mf.extents[0] <= 256.0
     assert loaded_3mf.extents[1] <= 256.0
 
-    # Verify promotion copies cap, wire_spine, and all 6 flat panels
+    # Verify promotion copies cap, led_collar, and all 6 flat panels
     promoted = promote_run(
         "hex-mandala", name="hex-prod", outputs_dir=out_dir, production_dir=prod_dir
     )
     for fname in (*expected_parts, "lamp_assembly.3mf", "shadow_preview_realistic.png"):
         assert (promoted / fname).exists()
+
+
+def test_wall_hex_capless_mode(tmp_path: Path) -> None:
+    """Verify wall_hex with include_cap=False omits cap.stl and still passes optical gate."""
+    cfg = PipelineConfig(
+        silhouette=SilhouetteConfig(
+            ai_mode="never",
+            polarity="light_silhouette",
+            canvas_resolution=512,
+            window_margin_ratio=0.04,
+            simplify_tolerance_mm=0.08,
+        ),
+        geometry=LampGeometryConfig(
+            lamp_type="wall_hex",
+            assembly_mode="split-parts",
+            led_preset="point_led_5mm",
+            inner_radius_mm=34.0,
+            total_height_mm=76.0,
+            led_z_mm=64.0,
+            bottom_collar_height_mm=5.5,
+            projection_width_mm=1000.0,
+            include_cap=False,
+        ),
+    )
+    artifacts = build_lamp(MANDALA_IMG, cfg)
+    run_dir, report = export_run(
+        artifacts, run_id="hex-mandala-nocap", outputs_dir=tmp_path / "outputs"
+    )
+    assert not (run_dir / "cap.stl").exists()
+    assert (run_dir / "base.stl").exists()
+    assert (run_dir / "led_collar.stl").exists()
+    assert (run_dir / "led_glare_cap.stl").exists()
+    assert report["metrics"]["include_cap"] is False
+    assert report["metrics"]["passed_optical_gate"] is True
+    assert float(report["metrics"]["stencil_iou"]) >= 0.92
+    loaded_3mf = trimesh.load(run_dir / "lamp_assembly.3mf", file_type="3mf")
+    assert isinstance(loaded_3mf, trimesh.Scene)
+    assert len(loaded_3mf.geometry) == 9

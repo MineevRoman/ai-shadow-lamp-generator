@@ -56,15 +56,21 @@ def vectorize_cutouts(
 
     size = cutout_mask.shape[0]
     height_mm = proj_width_mm if proj_height_mm is None else proj_height_mm
-    # Exact 4x cell repetition places contour points within 0.125 px of true pixel edges,
-    # eliminating the 0.5 px inward quantization shrink from cv2.findContours pixel centers.
+    # Sub-pixel 4x bilinear upscale + gentle Gaussian anti-aliasing converts jagged 1-px
+    # staircases into smooth laser-cut contours while keeping boundary shift < 0.15 px.
     up = 4
-    binary = np.repeat(np.repeat((cutout_mask > 0).astype(np.uint8), up, axis=0), up, axis=1)
     size_up = size * up
+    mask_u8 = (cutout_mask > 0).astype(np.uint8) * 255
+    upscaled = cv2.resize(mask_u8, (size_up, size_up), interpolation=cv2.INTER_LINEAR)
+    smoothed = cv2.GaussianBlur(upscaled, (5, 5), sigmaX=1.2, sigmaY=1.2)
+    binary = (smoothed >= 127).astype(np.uint8)
 
     contours, hierarchy = cv2.findContours(binary, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if not contours or hierarchy is None:
         return []
+
+    wall_px_mm = proj_width_mm / float(size)
+    eff_simplify_mm = max(simplify_tolerance_wall_mm, 0.35 * wall_px_mm)
 
     hier = hierarchy[0]
     polygons: list[Polygon] = []
@@ -86,8 +92,8 @@ def vectorize_cutouts(
         poly = Polygon(shell=shell, holes=holes)
         if not poly.is_valid:
             poly = poly.buffer(0)
-        if simplify_tolerance_wall_mm > 0.0:
-            poly = poly.simplify(simplify_tolerance_wall_mm, preserve_topology=True)
+        if eff_simplify_mm > 0.0:
+            poly = poly.simplify(eff_simplify_mm, preserve_topology=True)
             if not poly.is_valid:
                 poly = poly.buffer(0)
 

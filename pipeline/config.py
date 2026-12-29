@@ -76,7 +76,7 @@ class LampGeometryConfig(BaseModel):
     wall_thickness_mm: float = Field(default=1.6, ge=1.2, le=5.0)
     total_height_mm: float = Field(default=96.0, ge=28.0, le=250.0)
     base_plate_height_mm: float = Field(default=4.0, ge=2.4, le=15.0)
-    bottom_collar_height_mm: float = Field(default=14.0, ge=8.0, le=40.0)
+    bottom_collar_height_mm: float = Field(default=14.0, ge=5.0, le=40.0)
     top_rim_height_mm: float = Field(default=8.0, ge=4.0, le=30.0)
     led_z_mm: float = Field(default=52.0, ge=15.0, le=220.0)
     wall_distance_mm: float = Field(default=250.0, ge=80.0, le=1500.0)
@@ -85,6 +85,7 @@ class LampGeometryConfig(BaseModel):
     wall_sector_center_deg: float = Field(default=90.0, ge=0.0, lt=360.0)
     wall_sector_mapping: Literal["auto", "planar", "arc", "canvas"] = "auto"
     repeat_count: int = Field(default=1, ge=1, le=4)
+    include_cap: bool = True
     clearance_mm: float = Field(default=0.25, ge=0.10, le=0.60)
     cylinder_sections: int = Field(default=128, ge=64, le=360)
 
@@ -121,8 +122,8 @@ class LampGeometryConfig(BaseModel):
 
     @property
     def wall_hex_base_outer_apothem_mm(self) -> float:
-        """Outer apothem of the hexagonal base and decorative cap (includes seating groove lip)."""
-        return self.outer_radius_mm + self.clearance_mm + 2.35
+        """Outer apothem of the hexagonal base and decorative cap (slim seating groove lip)."""
+        return self.outer_radius_mm + self.clearance_mm + 1.65
 
     @property
     def wall_hex_cap_inner_z_mm(self) -> float:
@@ -257,12 +258,13 @@ class LampGeometryConfig(BaseModel):
                     f"wall_hex requires led_z_mm ({self.led_z_mm}) >= "
                     f"bottom_collar_height_mm + 16.0 ({self.bottom_collar_height_mm + 16.0})"
                 )
-            cap_clearance = self.wall_hex_cap_inner_z_mm - self.led_z_mm
-            if cap_clearance < 3.0:
-                raise ValueError(
-                    f"wall_hex requires total_height_mm - front_cap_thickness_mm - led_z_mm "
-                    f">= 3.0 mm for LED boss & cap locking groove (got {cap_clearance:.1f} mm)"
-                )
+            if self.include_cap:
+                cap_clearance = self.wall_hex_cap_inner_z_mm - self.led_z_mm
+                if cap_clearance < 3.0:
+                    raise ValueError(
+                        "wall_hex requires total_height_mm - front_cap_thickness_mm - led_z_mm "
+                        f">= 3.0 mm for LED clearance & cap groove (got {cap_clearance:.1f} mm)"
+                    )
             r_inner_hex = self.wall_hex_inner_shadow_circumradius_mm
             r_outer_hex = (self.projection_width_mm / 2.0) * 0.90
             if r_outer_hex < r_inner_hex + 30.0:
