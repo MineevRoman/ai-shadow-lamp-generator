@@ -525,6 +525,7 @@
           <div class="field full">
             <label for="lampType">Тип светильника</label>
             <select id="lampType" name="lamp_type">
+              <option value="wall_hex">Настенный гексагон (6 плоских стенок + крышка с LED)</option>
               <option value="wall_round" selected>Настенный круглый (плоский 360°)</option>
               <option value="wall_box">Настенный короб (плоский 360°, стиль «КИНО»)</option>
               <option value="wall_mount">Настенный с байонетом и сектором</option>
@@ -803,7 +804,7 @@
       const lampDiamMm = Math.max(48, Number(document.getElementById('lampDiameter').value) || 68);
       const totalH = Math.max(45, Number(document.getElementById('totalHeight').value) || 46);
       const wallT = Math.max(1.2, Number(document.getElementById('wallThickness').value) || 1.6);
-      const isFlushWall = ltype === 'wall_round' || ltype === 'wall_box';
+      const isFlushWall = ltype === 'wall_round' || ltype === 'wall_box' || ltype === 'wall_hex';
       const marginRatio = isFlushWall ? 0.04 : 0.08;
       // Image base square inside canvas so user sees photo + halo around draggable lamp
       const imgSquareSize = W * (1.0 - 2.0 * marginRatio) * subjectScale;
@@ -818,8 +819,10 @@
       const pxPerMm = W / projW;
       const outerRmm = lampDiamMm / 2.0;
       const innerRmm = Math.max(22.0, outerRmm - wallT);
-      const ledZ = isFlushWall ? Math.max(22.0, totalH - 14.0) : Math.max(30.0, totalH * 0.54);
-      const collarZ = isFlushWall ? 11.5 : 15.5;
+      const ledZ = ltype === 'wall_hex'
+        ? Math.max(32.0, totalH - 12.0)
+        : (isFlushWall ? Math.max(22.0, totalH - 14.0) : Math.max(30.0, totalH * 0.54));
+      const collarZ = ltype === 'wall_hex' ? 9.5 : (isFlushWall ? 11.5 : 15.5);
       const shadowScale = ledZ / Math.max(1.0, ledZ - collarZ);
       const lampR = outerRmm * pxPerMm;
       const shadowR = outerRmm * shadowScale * pxPerMm;
@@ -893,6 +896,17 @@
       ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
       ctx.lineWidth = 1.5;
       ctx.setLineDash([4, 4]);
+      const drawHex = (cx, cy, apothemPx) => {
+        const rCirc = apothemPx / Math.cos(Math.PI / 6);
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (30 + i * 60) * Math.PI / 180;
+          const vx = cx + rCirc * Math.cos(a);
+          const vy = cy + rCirc * Math.sin(a);
+          if (i === 0) ctx.moveTo(vx, vy); else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+      };
       if (g.ltype === 'wall_box' || g.ltype === 'box') {
         ctx.strokeRect(
           g.lampPxX - g.shadowBoxW / 2,
@@ -900,6 +914,9 @@
           g.shadowBoxW,
           g.shadowBoxH
         );
+      } else if (g.ltype === 'wall_hex') {
+        drawHex(g.lampPxX, g.lampPxY, g.shadowR);
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(g.lampPxX, g.lampPxY, g.shadowR, 0, Math.PI * 2);
@@ -914,6 +931,10 @@
       if (g.ltype === 'wall_box' || g.ltype === 'box') {
         ctx.fillRect(g.lampPxX - g.lampBoxW / 2, g.lampPxY - g.lampBoxH / 2, g.lampBoxW, g.lampBoxH);
         ctx.strokeRect(g.lampPxX - g.lampBoxW / 2, g.lampPxY - g.lampBoxH / 2, g.lampBoxW, g.lampBoxH);
+      } else if (g.ltype === 'wall_hex') {
+        drawHex(g.lampPxX, g.lampPxY, g.lampR);
+        ctx.fill();
+        ctx.stroke();
       } else {
         ctx.beginPath();
         ctx.arc(g.lampPxX, g.lampPxY, g.lampR, 0, Math.PI * 2);
@@ -1485,18 +1506,31 @@
     const repeatCountField = document.getElementById('repeatCountField');
     function syncWallSectorUI() {
       const lt = lampTypeSelect.value;
-      const isAnyWall = lt === 'wall_mount' || lt === 'wall_box' || lt === 'wall_round';
+      const isAnyWall =
+        lt === 'wall_mount' || lt === 'wall_box' || lt === 'wall_round' || lt === 'wall_hex';
       wallSectorFields.style.display = lt === 'wall_mount' ? 'block' : 'none';
       wallDistanceField.style.display = isAnyWall ? 'none' : 'flex';
-      repeatCountField.style.display = (lt === 'wall_box' || lt === 'wall_round') ? 'none' : 'flex';
+      repeatCountField.style.display =
+        (lt === 'wall_box' || lt === 'wall_round' || lt === 'wall_hex') ? 'none' : 'flex';
       drawComposer();
     }
     lampTypeSelect.addEventListener('change', () => {
       const lt = lampTypeSelect.value;
       const projInput = document.getElementById('projectionWidth');
       const heightInput = document.getElementById('totalHeight');
+      const diamInput = document.getElementById('lampDiameter');
       const ledSelect = document.getElementById('ledPreset');
-      if (lt === 'wall_round' || lt === 'wall_box') {
+      if (lt === 'wall_hex') {
+        diamInput.value = '100';
+        projInput.value = '700';
+        heightInput.value = '60';
+        document.getElementById('polarity').value = 'dark_shadow';
+        if ([...ledSelect.options].some((o) => o.value === 'smd_point_1mm')) {
+          ledSelect.value = 'smd_point_1mm';
+        } else if ([...ledSelect.options].some((o) => o.value === 'point_led_5mm')) {
+          ledSelect.value = 'point_led_5mm';
+        }
+      } else if (lt === 'wall_round' || lt === 'wall_box') {
         projInput.value = '950';
         heightInput.value = '46';
         document.getElementById('polarity').value = 'dark_shadow';

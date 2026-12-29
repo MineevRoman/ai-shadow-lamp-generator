@@ -67,12 +67,14 @@ class SilhouetteConfig(BaseModel):
 class LampGeometryConfig(BaseModel):
     """Physical and optical parameters for lamp shade and LED base generation."""
 
-    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round"] = "cylinder"
+    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round", "wall_hex"] = (
+        "cylinder"
+    )
     assembly_mode: Literal["split-parts", "single-body"] = "split-parts"
     led_preset: str = "led_tealight_38mm"
     inner_radius_mm: float = Field(default=36.0, ge=22.0, le=120.0)
     wall_thickness_mm: float = Field(default=1.6, ge=1.2, le=5.0)
-    total_height_mm: float = Field(default=96.0, ge=45.0, le=250.0)
+    total_height_mm: float = Field(default=96.0, ge=28.0, le=250.0)
     base_plate_height_mm: float = Field(default=4.0, ge=2.4, le=15.0)
     bottom_collar_height_mm: float = Field(default=14.0, ge=8.0, le=40.0)
     top_rim_height_mm: float = Field(default=8.0, ge=4.0, le=30.0)
@@ -108,7 +110,40 @@ class LampGeometryConfig(BaseModel):
 
     @property
     def front_cap_thickness_mm(self) -> float:
+        if self.lamp_type == "wall_hex":
+            return 3.5
         return 2.4 if self.lamp_type in ("wall_mount", "wall_box", "wall_round") else 0.0
+
+    @property
+    def wall_hex_outer_circumradius_mm(self) -> float:
+        """Outer corner circumradius of the regular flat-top hexagon."""
+        return self.outer_radius_mm / math.cos(math.radians(30.0))
+
+    @property
+    def wall_hex_base_outer_apothem_mm(self) -> float:
+        """Outer apothem of the hexagonal base and decorative cap (includes seating groove lip)."""
+        return self.outer_radius_mm + self.clearance_mm + 2.35
+
+    @property
+    def wall_hex_cap_inner_z_mm(self) -> float:
+        """World Z of the flat inner ceiling of the front decorative cap."""
+        return self.total_height_mm - self.front_cap_thickness_mm
+
+    @property
+    def wall_hex_cap_lip_z_mm(self) -> float:
+        """World Z of the back edge of the cap's hexagonal panel-locking lip."""
+        return max(self.led_z_mm + 1.5, self.wall_hex_cap_inner_z_mm - 4.0)
+
+    @property
+    def wall_hex_inner_shadow_apothem_mm(self) -> float:
+        """Innermost illuminated apothem on wall Z=0 clearing the bottom rail."""
+        denom = max(1.0, self.led_z_mm - (self.bottom_collar_height_mm + 0.5))
+        return self.outer_radius_mm * self.led_z_mm / denom
+
+    @property
+    def wall_hex_inner_shadow_circumradius_mm(self) -> float:
+        """Circumradius of the inner shadow hexagon projected on wall Z=0."""
+        return self.wall_hex_inner_shadow_apothem_mm / math.cos(math.radians(30.0))
 
     @property
     def wall_box_inner_half_x_mm(self) -> float:
@@ -169,6 +204,11 @@ class LampGeometryConfig(BaseModel):
     @property
     def wall_window_scale(self) -> float:
         """Ratio mapping projection-wall millimeters to lamp-outer-wall millimeters."""
+        if self.lamp_type == "wall_hex":
+            r_in = self.wall_hex_inner_shadow_circumradius_mm
+            r_out = max(r_in + 10.0, (self.projection_width_mm / 2.0) * 0.90)
+            r_mid = 0.5 * (r_in + r_out)
+            return self.outer_radius_mm / r_mid
         if self.lamp_type in ("wall_mount", "wall_round"):
             r_in = self.wall_mount_inner_halo_radius_mm
             r_out = max(r_in + 10.0, (self.projection_width_mm / 2.0) * 0.88)
@@ -211,7 +251,27 @@ class LampGeometryConfig(BaseModel):
                 "total_height_mm is too small for bottom_collar_height_mm + top_rim_height_mm"
             )
 
-        if self.lamp_type in ("wall_box", "wall_round"):
+        if self.lamp_type == "wall_hex":
+            if self.led_z_mm < self.bottom_collar_height_mm + 16.0:
+                raise ValueError(
+                    f"wall_hex requires led_z_mm ({self.led_z_mm}) >= "
+                    f"bottom_collar_height_mm + 16.0 ({self.bottom_collar_height_mm + 16.0})"
+                )
+            cap_clearance = self.wall_hex_cap_inner_z_mm - self.led_z_mm
+            if cap_clearance < 3.0:
+                raise ValueError(
+                    f"wall_hex requires total_height_mm - front_cap_thickness_mm - led_z_mm "
+                    f">= 3.0 mm for LED boss & cap locking groove (got {cap_clearance:.1f} mm)"
+                )
+            r_inner_hex = self.wall_hex_inner_shadow_circumradius_mm
+            r_outer_hex = (self.projection_width_mm / 2.0) * 0.90
+            if r_outer_hex < r_inner_hex + 30.0:
+                min_proj_w = ((r_inner_hex + 30.0) / 0.90) * 2.0
+                raise ValueError(
+                    f"projection_width_mm ({self.projection_width_mm:.1f} mm) is too small for "
+                    f"wall_hex projection (requires >= {min_proj_w:.1f} mm)"
+                )
+        elif self.lamp_type in ("wall_box", "wall_round"):
             if self.led_z_mm < self.bottom_collar_height_mm + 12.0:
                 raise ValueError(
                     f"{self.lamp_type} requires led_z_mm ({self.led_z_mm}) >= "

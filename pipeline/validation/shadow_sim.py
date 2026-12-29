@@ -69,12 +69,22 @@ def _rasterize_from_point(
     resolution: int,
     clip_y_mm: float = 1.0,
     wall_mount: bool = False,
+    supersample: int = 2,
 ) -> np.ndarray:
-    """Rasterize lit (1) vs shadowed (0) wall pixels from a single 3D emitter point."""
+    """Rasterize lit (1) vs shadowed (0) wall pixels from a single 3D emitter point.
+
+    When ``supersample == 2`` (default), rasterizes on a ``2 * resolution`` grid and
+    samples at odd indices ``[1::2, 1::2]``. Index ``2*c + 1`` sits at
+    ``(2*c + 1) / (2*N) - 0.5 == (c + 0.5) / N - 0.5``, which is the exact pixel-center
+    inverse of ``vectorizer._pixel_ring_to_wall`` and eliminates the half-texel shift
+    and 1x inclusive-edge shrinkage of ``cv2.fillConvexPoly`` on fine cutout strokes.
+    """
+    ss = max(1, int(supersample))
+    work_res = resolution * ss
     # Start fully illuminated; project every blocking triangle ahead of emitter as dark (0).
-    lit = np.ones((resolution, resolution), dtype=np.uint8)
-    inv_w = resolution / proj_width_mm
-    half = resolution / 2.0
+    lit = np.ones((work_res, work_res), dtype=np.uint8)
+    inv_w = work_res / proj_width_mm
+    half = work_res / 2.0
     max_coord = 16000
 
     if wall_mount:
@@ -116,7 +126,7 @@ def _rasterize_from_point(
     any_front = np.any(y_vals >= clip_y_mm, axis=1)
     front_tris = rel_tris[any_front]
     if len(front_tris) == 0:
-        return lit
+        return lit[ss // 2 :: ss, ss // 2 :: ss] if ss > 1 else lit
 
     all_front = np.all(front_tris[:, :, 1] >= clip_y_mm, axis=1)
     safe_tris = front_tris[all_front]
@@ -126,8 +136,8 @@ def _rasterize_from_point(
     # union to dark (0) instead of cancelling under OpenCV fillPoly's even-odd rule.
     if len(safe_tris) > 0:
         px_tris = _to_px(safe_tris)
-        in_x = (px_tris[:, :, 0].max(axis=1) >= 0) & (px_tris[:, :, 0].min(axis=1) < resolution)
-        in_y = (px_tris[:, :, 1].max(axis=1) >= 0) & (px_tris[:, :, 1].min(axis=1) < resolution)
+        in_x = (px_tris[:, :, 0].max(axis=1) >= 0) & (px_tris[:, :, 0].min(axis=1) < work_res)
+        in_y = (px_tris[:, :, 1].max(axis=1) >= 0) & (px_tris[:, :, 1].min(axis=1) < work_res)
         vis_tris = px_tris[in_x & in_y]
         for tri in vis_tris:
             cv2.fillConvexPoly(lit, tri, color=0)
@@ -138,7 +148,7 @@ def _rasterize_from_point(
             if len(clipped) >= 3:
                 cv2.fillConvexPoly(lit, _to_px(clipped), color=0)
 
-    return lit
+    return lit[ss // 2 :: ss, ss // 2 :: ss] if ss > 1 else lit
 
 
 def _repeat_mask_around_center(mask: np.ndarray, repeat_count: int) -> np.ndarray:
@@ -168,12 +178,22 @@ def simulate_wall_shadow(
     polarity: str = "light_silhouette",
     wall_mount: bool = False,
     repeat_count: int = 1,
+    extra_occluder_meshes: list[trimesh.Trimesh] | None = None,
 ) -> ShadowSimResult:
-    """Project shade geometry onto wall plane and measure Shadow IoU metrics."""
+    """Project shade (and optional base/cap/arm) geometry onto wall plane and measure IoU."""
     resolution = repaired_solid_mask.shape[0]
     emitter = np.array([0.0, 0.0, led_z_mm], dtype=np.float64)
+    tris = np.asarray(shade_mesh_world.triangles, dtype=np.float64)
+    if extra_occluder_meshes:
+        extra_tris = [
+            np.asarray(m.triangles, dtype=np.float64)
+            for m in extra_occluder_meshes
+            if len(m.triangles) > 0
+        ]
+        if extra_tris:
+            tris = np.concatenate([tris, *extra_tris], axis=0)
     lit_mask = _rasterize_from_point(
-        triangles=np.asarray(shade_mesh_world.triangles, dtype=np.float64),
+        triangles=tris,
         emitter_xyz=emitter,
         led_z_mm=led_z_mm,
         wall_distance_mm=wall_distance_mm,
@@ -231,9 +251,19 @@ def render_soft_shadow_preview(
     wall_mount: bool = False,
     window_mask: np.ndarray | None = None,
     repeat_count: int = 1,
+    extra_occluder_meshes: list[trimesh.Trimesh] | None = None,
+    physical_falloff: bool = False,
 ) -> np.ndarray:
     """Render a realistic warm-LED wall shadow preview modeling finite emitter penumbra."""
     triangles = np.asarray(shade_mesh_world.triangles, dtype=np.float64)
+    if extra_occluder_meshes:
+        extra_tris = [
+            np.asarray(m.triangles, dtype=np.float64)
+            for m in extra_occluder_meshes
+            if len(m.triangles) > 0
+        ]
+        if extra_tris:
+            triangles = np.concatenate([triangles, *extra_tris], axis=0)
     radius = emitter_diameter_mm / 2.0
 
     offsets: list[tuple[float, float]] = [(0.0, 0.0)]
@@ -281,6 +311,20 @@ def render_soft_shadow_preview(
         accum += frame
 
     intensity = np.clip(accum / float(len(offsets)), 0.0, 1.0)
+    if physical_falloff and wall_mount:
+        # Realistic Lambertian + inverse-square wall irradiance falloff (tone-mapped for viewing)
+        yy, xx = np.mgrid[:resolution, :resolution].astype(np.float32)
+        half = (resolution - 1) / 2.0
+        mm_per_px = float(proj_width_mm) / float(resolution)
+        r_mm = np.hypot((xx - half) * mm_per_px, (yy - half) * mm_per_px)
+        z_f = float(max(5.0, led_z_mm))
+        dist = np.hypot(r_mm, z_f)
+        cos_theta = z_f / dist
+        # Normalized irradiance E ~ cos(theta) / dist^2, Reinhard-compressed for natural perception
+        irr = (cos_theta * (z_f * z_f)) / (dist * dist)
+        irr_norm = np.clip(irr / max(float(np.percentile(irr, 92)), 1e-6), 0.0, 2.5)
+        tone = irr_norm / (0.35 + irr_norm)
+        intensity = np.clip(intensity * (0.20 + 0.90 * tone), 0.0, 1.0)
     # Blend dark charcoal wall -> warm amber LED illumination.
     bg = np.array([18.0, 20.0, 26.0], dtype=np.float32)
     fg = np.array([255.0, 222.0, 162.0], dtype=np.float32)

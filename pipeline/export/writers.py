@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
@@ -110,12 +111,27 @@ def export_run(
     run_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Strict pre-export mesh validation
-    shade_check = validate_mesh(artifacts.shade_mesh_print, name="shade", strict=True)
     base_check = validate_mesh(artifacts.base_mesh, name="base", strict=True)
     mesh_reports: dict[str, dict[str, object]] = {
-        "shade": shade_check.to_dict(),
         "base": base_check.to_dict(),
     }
+
+    is_wall_hex = geo.lamp_type == "wall_hex" and len(artifacts.panel_meshes_print) == 6
+    if is_wall_hex:
+        assert artifacts.cap_mesh_print is not None
+        cap_check = validate_mesh(artifacts.cap_mesh_print, name="cap", strict=True)
+        mesh_reports["cap"] = cap_check.to_dict()
+        if artifacts.wire_spine_print is not None:
+            spine_check = validate_mesh(
+                artifacts.wire_spine_print, name="wire_spine", strict=True
+            )
+            mesh_reports["wire_spine"] = spine_check.to_dict()
+        for idx, panel_mesh in enumerate(artifacts.panel_meshes_print, start=1):
+            p_check = validate_mesh(panel_mesh, name=f"panel_{idx}", strict=True)
+            mesh_reports[f"panel_{idx}"] = p_check.to_dict()
+    else:
+        shade_check = validate_mesh(artifacts.shade_mesh_print, name="shade", strict=True)
+        mesh_reports["shade"] = shade_check.to_dict()
 
     # 2. Export binary STL files
     shade_stl = run_dir / "shade.stl"
@@ -128,6 +144,20 @@ def export_run(
         "base_stl": "base.stl",
     }
 
+    if is_wall_hex:
+        assert artifacts.cap_mesh_print is not None
+        cap_stl = run_dir / "cap.stl"
+        artifacts.cap_mesh_print.export(cap_stl, file_type="stl")
+        exported_files["cap_stl"] = "cap.stl"
+        if artifacts.wire_spine_print is not None:
+            spine_stl = run_dir / "wire_spine.stl"
+            artifacts.wire_spine_print.export(spine_stl, file_type="stl")
+            exported_files["wire_spine_stl"] = "wire_spine.stl"
+        for idx, panel_mesh in enumerate(artifacts.panel_meshes_print, start=1):
+            pname = f"panel_{idx}.stl"
+            panel_mesh.export(run_dir / pname, file_type="stl")
+            exported_files[f"panel_{idx}_stl"] = pname
+
     if artifacts.fused_mesh is not None:
         fused_check = validate_mesh(artifacts.fused_mesh, name="lamp_single_body", strict=True)
         mesh_reports["lamp_single_body"] = fused_check.to_dict()
@@ -135,29 +165,100 @@ def export_run(
         artifacts.fused_mesh.export(fused_stl, file_type="stl")
         exported_files["lamp_single_body_stl"] = "lamp_single_body.stl"
 
-    # 3. Export multi-object 3MF print plate (parts laid out side-by-side flat on Z=0)
+    # 3. Export multi-object 3MF print plate (all parts laid out flat on Z=0, fits 256x256 bed)
     assembly_3mf = run_dir / "lamp_assembly.3mf"
     scene = trimesh.Scene()
-    base_plate = artifacts.base_mesh.copy()
-    shade_plate = artifacts.shade_mesh_print.copy()
-    gap_mm = 14.0
-    base_max_x = float(base_plate.bounds[1, 0])
-    shade_min_x = float(shade_plate.bounds[0, 0])
-    shift_x = base_max_x - shade_min_x + gap_mm
-    shade_plate.apply_translation([shift_x, 0.0, 0.0])
-    # Center both parts together around X=0 on the print bed
-    total_mid_x = 0.5 * (float(base_plate.bounds[0, 0]) + float(shade_plate.bounds[1, 0]))
-    base_plate.apply_translation([-total_mid_x, 0.0, 0.0])
-    shade_plate.apply_translation([-total_mid_x, 0.0, 0.0])
-    scene.add_geometry(base_plate, node_name="base", geom_name="base")
-    scene.add_geometry(shade_plate, node_name="shade", geom_name="shade")
+    if is_wall_hex:
+        assert artifacts.cap_mesh_print is not None
+        gap_mm = 8.0
+        base_plate = artifacts.base_mesh.copy()
+        cap_plate = artifacts.cap_mesh_print.copy()
+        # Top row: base (left) and cap (right)
+        row1_w = float(base_plate.extents[0]) + gap_mm + float(cap_plate.extents[0])
+        row1_h = max(float(base_plate.extents[1]), float(cap_plate.extents[1]))
+        base_cx = -row1_w / 2.0 + float(base_plate.extents[0]) / 2.0
+        cap_cx = row1_w / 2.0 - float(cap_plate.extents[0]) / 2.0
+        row1_cy = row1_h / 2.0 + gap_mm
+        base_plate.apply_translation(
+            [
+                base_cx - 0.5 * (float(base_plate.bounds[0, 0]) + float(base_plate.bounds[1, 0])),
+                row1_cy - 0.5 * (float(base_plate.bounds[0, 1]) + float(base_plate.bounds[1, 1])),
+                -float(base_plate.bounds[0, 2]),
+            ]
+        )
+        cap_plate.apply_translation(
+            [
+                cap_cx - 0.5 * (float(cap_plate.bounds[0, 0]) + float(cap_plate.bounds[1, 0])),
+                row1_cy - 0.5 * (float(cap_plate.bounds[0, 1]) + float(cap_plate.bounds[1, 1])),
+                -float(cap_plate.bounds[0, 2]),
+            ]
+        )
+        scene.add_geometry(base_plate, node_name="base", geom_name="base")
+        scene.add_geometry(cap_plate, node_name="cap", geom_name="cap")
+
+        # Bottom rows: 6 flat panels in 2 compact rows of 3 + C-frame wire_spine beside them
+        p_ext_x = max(float(p.extents[0]) for p in artifacts.panel_meshes_print)
+        p_ext_y = max(float(p.extents[1]) for p in artifacts.panel_meshes_print)
+        sp_w = (
+            float(artifacts.wire_spine_print.extents[0])
+            if artifacts.wire_spine_print is not None
+            else 0.0
+        )
+        grid_w = 3.0 * p_ext_x + 2.0 * gap_mm
+        bot_total_w = grid_w + (gap_mm + sp_w if sp_w > 0.0 else 0.0)
+        grid_left = -bot_total_w / 2.0
+        for idx, p_mesh in enumerate(artifacts.panel_meshes_print):
+            row = idx // 3
+            col = idx % 3
+            px = grid_left + p_ext_x / 2.0 + col * (p_ext_x + gap_mm)
+            py = -(p_ext_y / 2.0) - row * (p_ext_y + gap_mm)
+            p_copy = p_mesh.copy()
+            p_copy.apply_translation(
+                [
+                    px - 0.5 * (float(p_copy.bounds[0, 0]) + float(p_copy.bounds[1, 0])),
+                    py - 0.5 * (float(p_copy.bounds[0, 1]) + float(p_copy.bounds[1, 1])),
+                    -float(p_copy.bounds[0, 2]),
+                ]
+            )
+            pname = f"panel_{idx + 1}"
+            scene.add_geometry(p_copy, node_name=pname, geom_name=pname)
+        if artifacts.wire_spine_print is not None:
+            sp_copy = artifacts.wire_spine_print.copy()
+            sp_x = grid_left + grid_w + gap_mm + sp_w / 2.0
+            sp_y = -(p_ext_y + gap_mm / 2.0)
+            sp_copy.apply_translation(
+                [
+                    sp_x - 0.5 * (float(sp_copy.bounds[0, 0]) + float(sp_copy.bounds[1, 0])),
+                    sp_y - 0.5 * (float(sp_copy.bounds[0, 1]) + float(sp_copy.bounds[1, 1])),
+                    -float(sp_copy.bounds[0, 2]),
+                ]
+            )
+            scene.add_geometry(sp_copy, node_name="wire_spine", geom_name="wire_spine")
+    else:
+        base_plate = artifacts.base_mesh.copy()
+        shade_plate = artifacts.shade_mesh_print.copy()
+        gap_mm = 14.0
+        base_max_x = float(base_plate.bounds[1, 0])
+        shade_min_x = float(shade_plate.bounds[0, 0])
+        shift_x = base_max_x - shade_min_x + gap_mm
+        shade_plate.apply_translation([shift_x, 0.0, 0.0])
+        total_mid_x = 0.5 * (float(base_plate.bounds[0, 0]) + float(shade_plate.bounds[1, 0]))
+        base_plate.apply_translation([-total_mid_x, 0.0, 0.0])
+        shade_plate.apply_translation([-total_mid_x, 0.0, 0.0])
+        scene.add_geometry(base_plate, node_name="base", geom_name="base")
+        scene.add_geometry(shade_plate, node_name="shade", geom_name="shade")
     scene.export(assembly_3mf, file_type="3mf")
     exported_files["lamp_assembly_3mf"] = "lamp_assembly.3mf"
 
-    # 4. Round-trip reload exported shade.stl to verify serialized geometry throws accurate shadow
+    # 4. Round-trip reload exported geometry to verify serialized meshes throw accurate shadow
     reloaded_shade = trimesh.load_mesh(shade_stl, file_type="stl")
     reloaded_shade.apply_transform(artifacts.shade_print_to_world_matrix)
-    is_wall_mount = geo.lamp_type in ("wall_mount", "wall_box", "wall_round")
+    is_wall_mount = geo.lamp_type in ("wall_mount", "wall_box", "wall_round", "wall_hex")
+    extra_occluders: list[trimesh.Trimesh] = []
+    if is_wall_hex:
+        extra_occluders.append(artifacts.base_mesh)
+        if artifacts.cap_mesh_world is not None:
+            extra_occluders.append(artifacts.cap_mesh_world)
 
     sim = simulate_wall_shadow(
         shade_mesh_world=reloaded_shade,
@@ -170,6 +271,7 @@ def export_run(
         polarity=sil.polarity,
         wall_mount=is_wall_mount,
         repeat_count=geo.repeat_count,
+        extra_occluder_meshes=extra_occluders or None,
     )
 
     soft_preview = render_soft_shadow_preview(
@@ -182,6 +284,8 @@ def export_run(
         wall_mount=is_wall_mount,
         window_mask=artifacts.segmentation.window_mask,
         repeat_count=geo.repeat_count,
+        extra_occluder_meshes=extra_occluders or None,
+        physical_falloff=False,
     )
 
     # 5. Export visual masks, shadow preview, and vector SVG
@@ -210,15 +314,66 @@ def export_run(
         }
     )
 
+    if is_wall_mount:
+        realistic_preview = render_soft_shadow_preview(
+            shade_mesh_world=reloaded_shade,
+            led_z_mm=geo.led_z_mm,
+            wall_distance_mm=geo.wall_distance_mm,
+            proj_width_mm=geo.projection_width_mm,
+            emitter_diameter_mm=preset.emitter_diameter_mm,
+            resolution=min(512, sil.canvas_resolution),
+            wall_mount=True,
+            window_mask=artifacts.segmentation.window_mask,
+            repeat_count=geo.repeat_count,
+            extra_occluder_meshes=extra_occluders or None,
+            physical_falloff=True,
+        )
+        realistic_path = run_dir / "shadow_preview_realistic.png"
+        Image.fromarray(realistic_preview, mode="RGB").save(realistic_path)
+        exported_files["shadow_preview_realistic_png"] = "shadow_preview_realistic.png"
+
     file_hashes = {name: _sha256_file(run_dir / name) for name in exported_files.values()}
-    penumbra_mm = compute_penumbra_mm(
-        emitter_diameter_mm=preset.emitter_diameter_mm,
-        wall_radius_mm=geo.outer_radius_mm,
-        wall_distance_mm=geo.wall_distance_mm,
-    )
+    if is_wall_mount:
+        r_proj_outer = geo.projection_width_mm / 2.0
+        penumbra_mm = compute_penumbra_mm(
+            emitter_diameter_mm=preset.emitter_diameter_mm,
+            wall_radius_mm=geo.outer_radius_mm,
+            wall_distance_mm=max(geo.outer_radius_mm + 1.0, r_proj_outer),
+        )
+        min_ray_elev_deg = math.degrees(math.atan2(geo.led_z_mm, max(1.0, r_proj_outer)))
+        max_mag = r_proj_outer / max(1.0, geo.outer_radius_mm)
+    else:
+        penumbra_mm = compute_penumbra_mm(
+            emitter_diameter_mm=preset.emitter_diameter_mm,
+            wall_radius_mm=geo.outer_radius_mm,
+            wall_distance_mm=geo.wall_distance_mm,
+        )
+        min_ray_elev_deg = 0.0
+        max_mag = geo.wall_distance_mm / max(1.0, geo.outer_radius_mm)
 
     all_watertight = all(bool(r["is_watertight"]) for r in mesh_reports.values())
     all_single = all(int(r["connected_components"]) == 1 for r in mesh_reports.values())
+
+    metrics_dict: dict[str, object] = {
+        "stencil_iou": sim.stencil_iou,
+        "target_iou": sim.target_iou,
+        "mirrored_target_iou": sim.mirrored_target_iou,
+        "min_stencil_iou": cfg.min_stencil_iou,
+        "penumbra_mm": round(penumbra_mm, 2),
+        "min_ray_elevation_deg": round(min_ray_elev_deg, 2),
+        "max_magnification": round(max_mag, 2),
+        "initial_islands": artifacts.connectivity.initial_islands,
+        "bridges_added": artifacts.connectivity.bridges_added,
+        "remaining_islands": artifacts.connectivity.remaining_islands,
+        "removed_pinholes": artifacts.connectivity.removed_pinholes,
+        "removed_specks": artifacts.connectivity.removed_specks,
+        "polygon_count": len(artifacts.cutout_polygons),
+        "all_meshes_watertight": all_watertight,
+        "all_single_component": all_single,
+        "passed_optical_gate": sim.stencil_iou >= cfg.min_stencil_iou,
+    }
+    if artifacts.extra_metadata:
+        metrics_dict.update(artifacts.extra_metadata)
 
     report: dict[str, object] = {
         "run_id": resolved_id,
@@ -226,22 +381,7 @@ def export_run(
         "segmentation_method": artifacts.segmentation.method,
         "used_ai": artifacts.segmentation.used_ai,
         "config": cfg.model_dump(),
-        "metrics": {
-            "stencil_iou": sim.stencil_iou,
-            "target_iou": sim.target_iou,
-            "mirrored_target_iou": sim.mirrored_target_iou,
-            "min_stencil_iou": cfg.min_stencil_iou,
-            "penumbra_mm": round(penumbra_mm, 2),
-            "initial_islands": artifacts.connectivity.initial_islands,
-            "bridges_added": artifacts.connectivity.bridges_added,
-            "remaining_islands": artifacts.connectivity.remaining_islands,
-            "removed_pinholes": artifacts.connectivity.removed_pinholes,
-            "removed_specks": artifacts.connectivity.removed_specks,
-            "polygon_count": len(artifacts.cutout_polygons),
-            "all_meshes_watertight": all_watertight,
-            "all_single_component": all_single,
-            "passed_optical_gate": sim.stencil_iou >= cfg.min_stencil_iou,
-        },
+        "metrics": metrics_dict,
         "meshes": mesh_reports,
         "files": exported_files,
         "sha256": file_hashes,

@@ -125,3 +125,74 @@ def test_promoter_accepts_valid_run_and_rejects_corrupted_run(tmp_path: Path) ->
     report_path.write_text(json.dumps(rep), encoding="utf-8")
     with pytest.raises(PromotionError, match="watertight"):
         promote_run("valid-run", name="bad-mesh", outputs_dir=out_dir, production_dir=prod_dir)
+
+
+def test_wall_hex_flat_panels_led_cap_and_optical_gate(tmp_path: Path) -> None:
+    """Verify wall_hex produces 9 watertight Z=0 flat-printed parts and passes IoU >= 0.92."""
+    cfg = PipelineConfig(
+        silhouette=SilhouetteConfig(
+            ai_mode="never",
+            polarity="light_silhouette",
+            canvas_resolution=512,
+            window_margin_ratio=0.04,
+            simplify_tolerance_mm=0.08,
+        ),
+        geometry=LampGeometryConfig(
+            lamp_type="wall_hex",
+            assembly_mode="split-parts",
+            led_preset="smd_point_1mm",
+            inner_radius_mm=48.0,
+            total_height_mm=60.0,
+            led_z_mm=48.0,
+            bottom_collar_height_mm=9.0,
+            projection_width_mm=700.0,
+        ),
+    )
+    artifacts = build_lamp(MANDALA_IMG, cfg)
+    out_dir = tmp_path / "outputs"
+    prod_dir = tmp_path / "production"
+    run_dir, report = export_run(artifacts, run_id="hex-mandala", outputs_dir=out_dir)
+
+    metrics = report["metrics"]
+    assert metrics["all_meshes_watertight"] is True
+    assert metrics["all_single_component"] is True
+    assert metrics["passed_optical_gate"] is True
+    assert float(metrics["stencil_iou"]) >= 0.92
+    assert float(metrics["min_ray_elevation_deg"]) >= 7.0
+
+    expected_parts = [
+        "base.stl",
+        "cap.stl",
+        "wire_spine.stl",
+        "panel_1.stl",
+        "panel_2.stl",
+        "panel_3.stl",
+        "panel_4.stl",
+        "panel_5.stl",
+        "panel_6.stl",
+    ]
+    for fname in expected_parts:
+        mesh = trimesh.load_mesh(run_dir / fname, file_type="stl")
+        chk = validate_mesh(mesh, name=fname, strict=True)
+        assert chk.is_watertight
+        assert chk.connected_components == 1
+        assert chk.z_min_mm >= -1e-2
+
+    # All 6 flat panels lie flat on Z=0 with thin Z height == wall_thickness_mm
+    for idx in range(1, 7):
+        pm = trimesh.load_mesh(run_dir / f"panel_{idx}.stl", file_type="stl")
+        assert pm.extents[2] <= cfg.geometry.wall_thickness_mm + 0.1
+
+    # Verify 3MF print plate has all 9 parts and fits on a 256x256 mm build plate
+    loaded_3mf = trimesh.load(run_dir / "lamp_assembly.3mf", file_type="3mf")
+    assert isinstance(loaded_3mf, trimesh.Scene)
+    assert len(loaded_3mf.geometry) == 9
+    assert loaded_3mf.extents[0] <= 256.0
+    assert loaded_3mf.extents[1] <= 256.0
+
+    # Verify promotion copies cap, wire_spine, and all 6 flat panels
+    promoted = promote_run(
+        "hex-mandala", name="hex-prod", outputs_dir=out_dir, production_dir=prod_dir
+    )
+    for fname in (*expected_parts, "lamp_assembly.3mf", "shadow_preview_realistic.png"):
+        assert (promoted / fname).exists()

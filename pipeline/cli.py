@@ -93,8 +93,8 @@ def cmd_extract(
 @app.command("build")
 def cmd_build(
     image: Path = typer.Argument(..., exists=True, readable=True, help="Input photo or silhouette"),
-    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round"] = typer.Option(
-        "cylinder"
+    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round", "wall_hex"] = (
+        typer.Option("cylinder")
     ),
     assembly_mode: Literal["split-parts", "single-body"] = typer.Option("split-parts"),
     polarity: Literal["light_silhouette", "dark_shadow"] = typer.Option("light_silhouette"),
@@ -147,7 +147,18 @@ def cmd_build(
         "wall_sector_mapping": sector_mapping,
         "repeat_count": repeat_count,
     }
-    if lamp_type in ("wall_box", "wall_round"):
+    if lamp_type == "wall_hex":
+        sil_kwargs["window_margin_ratio"] = 0.04
+        sil_kwargs["canvas_resolution"] = 768
+        sil_kwargs["simplify_tolerance_mm"] = 0.06
+        eff_h = total_height_mm if total_height_mm is not None else 60.0
+        geo_kwargs["total_height_mm"] = eff_h
+        geo_kwargs["led_z_mm"] = led_z_mm if led_z_mm is not None else max(32.0, eff_h - 12.0)
+        geo_kwargs["inner_radius_mm"] = inner_radius_mm if inner_radius_mm is not None else 48.0
+        geo_kwargs["bottom_collar_height_mm"] = 9.0
+        geo_kwargs["top_rim_height_mm"] = 6.0
+        geo_kwargs["assembly_mode"] = "split-parts"
+    elif lamp_type in ("wall_box", "wall_round"):
         sil_kwargs["window_margin_ratio"] = 0.04
         eff_h = total_height_mm if total_height_mm is not None else 46.0
         geo_kwargs["total_height_mm"] = eff_h

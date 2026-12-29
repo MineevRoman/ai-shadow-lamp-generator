@@ -125,8 +125,8 @@ async def preview_mask(
 @app.post("/api/generate")
 async def generate(
     file: UploadFile = File(...),
-    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round"] = Form(
-        "cylinder"
+    lamp_type: Literal["cylinder", "box", "wall_mount", "wall_box", "wall_round", "wall_hex"] = (
+        Form("cylinder")
     ),
     assembly_mode: Literal["split-parts", "single-body"] = Form("split-parts"),
     polarity: Literal["light_silhouette", "dark_shadow"] = Form("light_silhouette"),
@@ -175,7 +175,21 @@ async def generate(
             "wall_sector_mapping": wall_sector_mapping,
             "repeat_count": repeat_count,
         }
-        if lamp_type in ("wall_box", "wall_round"):
+        if lamp_type == "wall_hex":
+            sil_kwargs["window_margin_ratio"] = 0.04
+            sil_kwargs["canvas_resolution"] = 768
+            sil_kwargs["simplify_tolerance_mm"] = 0.06
+            eff_height = total_height_mm if total_height_mm is not None else 60.0
+            eff_led_z = led_z_mm if led_z_mm is not None else max(32.0, eff_height - 12.0)
+            geo_kwargs["total_height_mm"] = eff_height
+            geo_kwargs["led_z_mm"] = eff_led_z
+            geo_kwargs["inner_radius_mm"] = (
+                inner_radius_mm if inner_radius_mm is not None else 48.0
+            )
+            geo_kwargs["bottom_collar_height_mm"] = 9.0
+            geo_kwargs["top_rim_height_mm"] = 6.0
+            geo_kwargs["assembly_mode"] = "split-parts"
+        elif lamp_type in ("wall_box", "wall_round"):
             sil_kwargs["window_margin_ratio"] = 0.04
             eff_height = total_height_mm if total_height_mm is not None else 46.0
             eff_led_z = led_z_mm if led_z_mm is not None else max(22.0, eff_height - 14.0)

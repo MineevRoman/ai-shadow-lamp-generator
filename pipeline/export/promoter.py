@@ -79,8 +79,17 @@ def promote_run(
     deliverables = [
         "shade.stl",
         "base.stl",
+        "cap.stl",
+        "wire_spine.stl",
+        "panel_1.stl",
+        "panel_2.stl",
+        "panel_3.stl",
+        "panel_4.stl",
+        "panel_5.stl",
+        "panel_6.stl",
         "lamp_assembly.3mf",
         "shadow_preview.png",
+        "shadow_preview_realistic.png",
         "mask_bridged.png",
         "unfolded_stencil.svg",
     ]

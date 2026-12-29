@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +15,7 @@ from pipeline.geometry.manifold_ops import boolean_union_many
 from pipeline.geometry.shade_cylinder import build_cylinder_shade
 from pipeline.geometry.shade_panels import build_box_shade
 from pipeline.geometry.shade_wall_box import build_wall_box_shade, build_wall_round_shade
+from pipeline.geometry.shade_wall_hex import build_wall_hex_lamp
 from pipeline.geometry.shade_wall_mount import build_wall_mount_shade
 from pipeline.silhouette.connectivity import ConnectivityResult, repair_connectivity
 from pipeline.silhouette.segmenter import SegmentationResult, extract_silhouette
@@ -35,6 +36,13 @@ class BuildArtifacts:
     shade_print_to_world_matrix: np.ndarray
     base_mesh: trimesh.Trimesh
     fused_mesh: trimesh.Trimesh | None
+    cap_mesh_world: trimesh.Trimesh | None = None
+    cap_mesh_print: trimesh.Trimesh | None = None
+    wire_spine_world: trimesh.Trimesh | None = None
+    wire_spine_print: trimesh.Trimesh | None = None
+    panel_meshes_world: list[trimesh.Trimesh] = field(default_factory=list)
+    panel_meshes_print: list[trimesh.Trimesh] = field(default_factory=list)
+    extra_metadata: dict[str, object] = field(default_factory=dict)
 
 
 def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> BuildArtifacts:
@@ -44,10 +52,21 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
     geo_cfg = config.geometry
 
     open_crown = (
-        geo_cfg.lamp_type in ("wall_box", "wall_round") and sil_cfg.polarity == "dark_shadow"
+        geo_cfg.lamp_type in ("wall_box", "wall_round", "wall_hex")
+        and sil_cfg.polarity == "dark_shadow"
     )
 
-    if geo_cfg.lamp_type == "wall_box":
+    if geo_cfg.lamp_type == "wall_hex":
+        inner_hole_ratio = geo_cfg.wall_hex_inner_shadow_circumradius_mm / (
+            geo_cfg.projection_width_mm / 2.0
+        )
+        seg = extract_silhouette(
+            image_path,
+            sil_cfg,
+            inner_hole_ratio=inner_hole_ratio,
+            open_crown=open_crown,
+        )
+    elif geo_cfg.lamp_type == "wall_box":
         half_proj = geo_cfg.projection_width_mm / 2.0
         inner_rect_ratio = (
             geo_cfg.wall_box_inner_shadow_half_x_mm / half_proj,
@@ -112,38 +131,73 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
     if not polygons:
         raise ValueError("Vectorization produced zero cutout polygons")
 
-    if geo_cfg.lamp_type == "cylinder":
-        shade_world = build_cylinder_shade(polygons, geo_cfg)
-        shade_z_offset = float(shade_world.bounds[0, 2])
-        shade_print = shade_world.copy()
-        shade_print.apply_translation([0.0, 0.0, -shade_z_offset])
-        print_to_world = trimesh.transformations.translation_matrix([0.0, 0.0, shade_z_offset])
-    elif geo_cfg.lamp_type == "box":
-        shade_world = build_box_shade(polygons, geo_cfg)
-        shade_z_offset = float(shade_world.bounds[0, 2])
-        shade_print = shade_world.copy()
-        shade_print.apply_translation([0.0, 0.0, -shade_z_offset])
-        print_to_world = trimesh.transformations.translation_matrix([0.0, 0.0, shade_z_offset])
-    elif geo_cfg.lamp_type == "wall_box":
-        shade_world, shade_print, print_to_world = build_wall_box_shade(
-            polygons, geo_cfg, open_crown=open_crown
+    cap_world: trimesh.Trimesh | None = None
+    cap_print: trimesh.Trimesh | None = None
+    spine_world: trimesh.Trimesh | None = None
+    spine_print: trimesh.Trimesh | None = None
+    panels_world: list[trimesh.Trimesh] = []
+    panels_print: list[trimesh.Trimesh] = []
+    extra_meta: dict[str, object] = {}
+
+    if geo_cfg.lamp_type == "wall_hex":
+        hex_res = build_wall_hex_lamp(
+            cutout_polygons=polygons,
+            repaired_solid_mask=conn.solid_mask,
+            cfg=geo_cfg,
+            open_crown=open_crown,
+            min_bridge_width_mm=sil_cfg.min_bridge_width_mm,
+            no_bridges=sil_cfg.no_bridges,
         )
+        base_mesh = hex_res.base_mesh
+        cap_world = hex_res.cap_mesh_world
+        cap_print = hex_res.cap_mesh_print
+        spine_world = hex_res.wire_spine_world
+        spine_print = hex_res.wire_spine_print
+        panels_world = hex_res.panel_meshes_world
+        panels_print = hex_res.panel_meshes_print
+        shade_world = hex_res.shade_mesh_world
+        shade_print = hex_res.shade_mesh_print
         shade_z_offset = float(shade_world.bounds[0, 2])
-    elif geo_cfg.lamp_type == "wall_round":
-        shade_world, shade_print, print_to_world = build_wall_round_shade(
-            polygons, geo_cfg, open_crown=open_crown
-        )
-        shade_z_offset = float(shade_world.bounds[0, 2])
+        print_to_world = hex_res.shade_print_to_world_matrix
+        extra_meta = {
+            "wire_corner_index": hex_res.wire_corner_index,
+            "wire_corner_angle_deg": hex_res.wire_corner_angle_deg,
+            "panel_bridges_added": hex_res.panel_bridges_added,
+        }
+        fused_mesh = None
     else:
-        shade_world, shade_print, print_to_world = build_wall_mount_shade(polygons, geo_cfg)
-        shade_z_offset = float(shade_world.bounds[0, 2])
+        if geo_cfg.lamp_type == "cylinder":
+            shade_world = build_cylinder_shade(polygons, geo_cfg)
+            shade_z_offset = float(shade_world.bounds[0, 2])
+            shade_print = shade_world.copy()
+            shade_print.apply_translation([0.0, 0.0, -shade_z_offset])
+            print_to_world = trimesh.transformations.translation_matrix([0.0, 0.0, shade_z_offset])
+        elif geo_cfg.lamp_type == "box":
+            shade_world = build_box_shade(polygons, geo_cfg)
+            shade_z_offset = float(shade_world.bounds[0, 2])
+            shade_print = shade_world.copy()
+            shade_print.apply_translation([0.0, 0.0, -shade_z_offset])
+            print_to_world = trimesh.transformations.translation_matrix([0.0, 0.0, shade_z_offset])
+        elif geo_cfg.lamp_type == "wall_box":
+            shade_world, shade_print, print_to_world = build_wall_box_shade(
+                polygons, geo_cfg, open_crown=open_crown
+            )
+            shade_z_offset = float(shade_world.bounds[0, 2])
+        elif geo_cfg.lamp_type == "wall_round":
+            shade_world, shade_print, print_to_world = build_wall_round_shade(
+                polygons, geo_cfg, open_crown=open_crown
+            )
+            shade_z_offset = float(shade_world.bounds[0, 2])
+        else:
+            shade_world, shade_print, print_to_world = build_wall_mount_shade(polygons, geo_cfg)
+            shade_z_offset = float(shade_world.bounds[0, 2])
 
-    base_mesh = build_led_base(geo_cfg)
+        base_mesh = build_led_base(geo_cfg)
 
-    fused_mesh: trimesh.Trimesh | None = None
-    if geo_cfg.assembly_mode == "single-body":
-        fused_mesh = boolean_union_many([base_mesh, shade_world])
-        fused_mesh.apply_translation([0.0, 0.0, -float(fused_mesh.bounds[0, 2])])
+        fused_mesh = None
+        if geo_cfg.assembly_mode == "single-body":
+            fused_mesh = boolean_union_many([base_mesh, shade_world])
+            fused_mesh.apply_translation([0.0, 0.0, -float(fused_mesh.bounds[0, 2])])
 
     return BuildArtifacts(
         config=config,
@@ -156,4 +210,11 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         shade_print_to_world_matrix=print_to_world,
         base_mesh=base_mesh,
         fused_mesh=fused_mesh,
+        cap_mesh_world=cap_world,
+        cap_mesh_print=cap_print,
+        wire_spine_world=spine_world,
+        wire_spine_print=spine_print,
+        panel_meshes_world=panels_world,
+        panel_meshes_print=panels_print,
+        extra_metadata=extra_meta,
     )
