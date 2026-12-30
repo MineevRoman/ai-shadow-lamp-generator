@@ -85,3 +85,19 @@ def test_alpha_png_uses_alpha_channel(tmp_path: Path) -> None:
     res = extract_silhouette(img_path, cfg)
     assert not res.used_ai
     assert res.method == "alpha_channel"
+
+
+def test_radial_stroke_compensation_thickens_outer_more_than_inner() -> None:
+    from pipeline.silhouette.connectivity import apply_radial_stroke_compensation
+
+    mask = np.zeros((256, 256), dtype=np.uint8)
+    # Two identical 2px horizontal strokes: one near center (r=16px), one near outer rim (r=108px)
+    mask[128 - 16 : 128 - 14, 120:136] = 1
+    mask[128 - 108 : 128 - 106, 120:136] = 1
+
+    out = apply_radial_stroke_compensation(mask, wall_px_mm=0.2, radial_thicken_mm=1.6)
+    inner_thickness = int(out[128 - 24 : 128 - 8, 128].sum())
+    outer_thickness = int(out[128 - 118 : 128 - 96, 128].sum())
+
+    assert inner_thickness == 2  # untouched inside r_norm <= 0.25
+    assert outer_thickness > inner_thickness + 2  # progressively thickened near outer edge

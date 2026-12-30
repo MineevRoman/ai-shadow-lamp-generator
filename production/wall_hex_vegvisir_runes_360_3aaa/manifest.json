@@ -1,7 +1,7 @@
 {
   "name": "wall_hex_vegvisir_runes_360_3aaa",
   "promoted_from_run_id": "wall-hex-vegvisir-runes-360-3aaa",
-  "promoted_at": "2026-12-29T18:51:20.680504+00:00",
+  "promoted_at": "2026-12-30T17:40:44.149995+00:00",
   "deliverables": [
     "shade.stl",
     "base.stl",
@@ -22,13 +22,13 @@
     "unfolded_stencil.svg"
   ],
   "metrics": {
-    "stencil_iou": 0.9732,
-    "target_iou": 0.9665,
-    "mirrored_target_iou": 0.7171,
+    "stencil_iou": 0.9756,
+    "target_iou": 0.968,
+    "mirrored_target_iou": 0.7194,
     "min_stencil_iou": 0.92,
-    "penumbra_mm": 15.65,
-    "min_ray_elevation_deg": 9.15,
-    "max_magnification": 14.04,
+    "penumbra_mm": 9.88,
+    "min_ray_elevation_deg": 11.31,
+    "max_magnification": 9.23,
     "initial_islands": 4,
     "bridges_added": 4,
     "remaining_islands": 0,
@@ -46,22 +46,22 @@
     "led_mount": "central_post"
   },
   "sha256": {
-    "shade.stl": "03074c619aed976d2fcf46fea9b246802fc9244c82802443c19f9254efbb3e05",
-    "base.stl": "82efdf56d1d57e050fbf1fd0891cba12db7e18fa7e88c91f36418d53111b5a9c",
+    "shade.stl": "f0d3082708d2799095311bbf28b98be4159cf82e9bb83238794d87686a44b7ea",
+    "base.stl": "56b8c5a1864271c2a350bf1f1a35d00387b141f1229743d4365b895714fd68ca",
     "led_collar.stl": "e61ab5cddaead0cc6bd75a6ac21c76c2f78334af8a4606035fbf6f2624f38277",
     "led_glare_cap.stl": "8d682182078f36235ae51d415c65ca57cfb4ecb3d797524da28b5c479abb3667",
-    "battery_box.stl": "a08c3e5364eb95d07acbf3544755398b565b765fe46d9380b75cd33e17107287",
-    "battery_cover.stl": "cee230cbaa4870f009771d5c7261c4e5aeeea9fc77f69c72dbc039f6a640cf3f",
-    "panel_1.stl": "bc2b592e2d5a436e0788b9822c989b46f80523e4e2466f879e2b0720a4f70104",
-    "panel_2.stl": "e1be357e009efe51493a36c3626a8bc31acdfaa04bf5b5b69ef2b2cba3331efa",
-    "panel_3.stl": "5eacbe62becddfee35dd0c5b64fa261c7a7eecb9c5aab1cf94863117d0642a5a",
-    "panel_4.stl": "b7f094bf47e73a7b42eed3b02a3c0701b335833922b19d76cc88dd94d65ac982",
-    "panel_5.stl": "a86f5ff87bb0725c21050bd00d636eaf79321ad2679410677cb6ec9409d90644",
-    "panel_6.stl": "0ecafb1909f3e1e4a225c989a6626ca5fb0f7c1242c4b855f919090a7b771c8f",
-    "lamp_assembly.3mf": "3f93016a7495d976524eea531751a14836fc31badca8b29f55cfa8ccbda5b461",
-    "shadow_preview.png": "740548fbc5faf1cfeb0e735a30ceda57c50019b4824e1c054d0cb75322aa6700",
-    "shadow_preview_realistic.png": "9c4830d19bc4d95e6128d00ab944e2c8d9acf7064bc03c9d9925fb86d923117c",
-    "mask_bridged.png": "5781ee71ff9ea27df41d27bc40209e5668ff465a991dce03b56597253d629722",
-    "unfolded_stencil.svg": "01879c39fe3ef02b6df96b9c3b8e175bbd764aa90c6202e2d006295d684f2023"
+    "battery_box.stl": "992e7dcd7a303bb33cb1c8696fa631efbf503604321e61e0e03344ac08a90992",
+    "battery_cover.stl": "a123fbe322e4f2612d1173ae549f9439d008f9587712a836384e83f7aa719638",
+    "panel_1.stl": "c370b29843eb282904dbf325487f672088b95c4915720371e3674652105a7539",
+    "panel_2.stl": "2b158f858569ef4f7c41ef59fbbb05cd8f3607d59b8a42eea0dd2fd8f2dad84f",
+    "panel_3.stl": "f9fbd7660333f6c211ef80fe733ff4b34b951a6804046836d937229e172dc8f2",
+    "panel_4.stl": "7ece1e1ad0e53df92cd0a9314485da7a21efef8ed41f97cf8d14e452723db729",
+    "panel_5.stl": "97623837f628090fbb7f29b53ff8d50b565379887f0feb1086be9deee53a92c9",
+    "panel_6.stl": "a86b5c27181bdd76a37b2ca7242ae3ae71eb032e8366a01888e44f63dbd9a548",
+    "lamp_assembly.3mf": "c0130cbd49b9cb6e08e4de5c2e26aa20d98437ed88b510abf0d524f7f738e9d6",
+    "shadow_preview.png": "75ba5a47ea89c61593bbfd4effb34d8781c61b36cf9a467c367975c2f4d32457",
+    "shadow_preview_realistic.png": "370ec73b3184155b5a9419157caeb4c7fcec9115905945eafd40dae7c15761d4",
+    "mask_bridged.png": "0a0b9eb1686729bd99da815fdbb0c8807c02a0f32d680585594e83feca246f76",
+    "unfolded_stencil.svg": "a6066337c18382b52d2b7ba6e552aeee2e3406d27bf3bbfaffeac269ec98321c"
   }
 }

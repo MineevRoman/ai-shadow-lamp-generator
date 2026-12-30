@@ -40,3 +40,13 @@ Select pocket dimensions (`pocket_diameter_mm`, `pocket_depth_mm`, `emitter_offs
 - **`single-body`**:
   - Eliminate the slip-fit gap (`0.0 mm` clearance with slight positive overlap) and boolean-union the shade and base into a single `lamp_single_body.stl`.
   - Confirm `connected_components == 1` after union.
+
+## 5. Modular Flat-Print Wall Hexagon (`wall_hex`) Pre-Generation Options
+Always ask the user before generating a `wall_hex` lamp (via CLI flags):
+- **Front cover (`include_cap` / `--no-cap`)**:
+  - `include_cap=False` (`--no-cap`): uses slim round `led_glare_cap.stl` (`Ø 17 mm`) and trims unused panel height above `led_z_mm + 2.0 mm`.
+  - `include_cap=True`: adds decorative hexagonal `cap.stl` locking all 6 panels at the top.
+- **Power mode (`power_mode` / `--power-mode`)**:
+  - `wired`: thin backplate `base.stl` with rear wall wire channel (`270°` exit) and keyhole nail hanger.
+  - `battery_3aaa`: adds right-side-up support-free `battery_box.stl` (solid `2.4 mm` rear wall with keyhole hole, hollowed wings, direct 3×AAA contact-plate T-slots for `9×9 mm` + `21×9 mm` plates, tight `6.2×3.6 mm` top-open U-notch for an SS12D00 slide switch on the `300°` bottom-right face, and a `0.9 mm` perimeter glue lip) + snap-fit `battery_cover.stl` + smooth `1.6 mm` opaque `base.stl` with matching `360°` bottom perimeter glue groove.
+- **Lightweight DFM option**: `wall_thickness_mm=1.2` (3 perimeters with `0.4 mm` nozzle) and compact `projection_width_mm=650`, `led_z_mm=65.0` cut total PLA weight to ~`60–65 g` while sharpening wall shadows.

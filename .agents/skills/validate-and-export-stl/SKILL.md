@@ -39,6 +39,5 @@ Before promoting to `production/`:
 - Once all gates pass, promote the run cleanly:
   ```bash
   ai-shadow-lamp promote <run_id> --name <lamp_name>
-  # or via API: POST /api/runs/<run_id>/promote?name=<lamp_name>
   ```
 - Verify `production/<lamp_name>/` contains the final meshes and `report.json`.

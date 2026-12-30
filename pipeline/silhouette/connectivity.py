@@ -53,6 +53,33 @@ def find_optimal_lamp_center(
     return round(float(bx) / float(w), 4), round(float(by) / float(h), 4), round(free_r, 4)
 
 
+def apply_radial_stroke_compensation(
+    solid_mask: np.ndarray,
+    wall_px_mm: float,
+    radial_thicken_mm: float,
+) -> np.ndarray:
+    """Optionally thicken solid shadow-casting strokes proportionally to radial distance.
+
+    Under central point-source projection, magnification grows linearly with radius R from
+    the lamp center (M(R) = R / r_panel), so uniform lines in the 2D artwork become thick
+    near the center and fragile sub-nozzle hairs near the outer edge of the 3D-printed panel.
+    This pass leaves inner strokes (r_norm <= 0.25) untouched and progressively dilates outer
+    solid strokes up to ``radial_thicken_mm / 2`` per side at the outer rim.
+    """
+    if radial_thicken_mm <= 0.0 or wall_px_mm <= 0.0:
+        return solid_mask
+    n = solid_mask.shape[0]
+    half = n / 2.0
+    yy, xx = np.ogrid[:n, :n]
+    r_norm = np.sqrt((xx - half) ** 2 + (yy - half) ** 2) / max(1.0, half)
+    # Ramp smoothly from 0 at r_norm <= 0.25 up to max_radius_px at r_norm >= 1.0
+    ramp = np.clip((r_norm - 0.25) / 0.75, 0.0, 1.0)
+    max_radius_px = min(8.0, 0.5 * radial_thicken_mm / wall_px_mm)
+    radius_map = ramp * max_radius_px
+    dist_to_solid = distance_transform_edt(solid_mask == 0)
+    return np.where((solid_mask > 0) | (dist_to_solid <= radius_map), 1, 0).astype(np.uint8)
+
+
 def repair_connectivity(
     solid_mask_in: np.ndarray,
     wall_px_mm: float,
@@ -63,6 +90,7 @@ def repair_connectivity(
     no_bridges: bool = False,
     seam_stitch_px: int = 0,
     open_crown: bool = False,
+    radial_thicken_mm: float = 0.0,
 ) -> ConnectivityResult:
     """Clean tiny noise features and bridge every floating solid island to the frame.
 
@@ -86,6 +114,12 @@ def repair_connectivity(
         solid[:, -b:] = 1
 
     # Gentle morphological cleanup using a 4-connected cross kernel.
+    if radial_thicken_mm > 0.0:
+        solid = apply_radial_stroke_compensation(
+            solid_mask=solid,
+            wall_px_mm=wall_px_mm,
+            radial_thicken_mm=radial_thicken_mm,
+        )
     if seam_stitch_px > 0:
         # Smoothly stitch narrow natural seams (e.g. armor plates, brow-to-temple gaps)
         k_size = max(3, int(seam_stitch_px) | 1)

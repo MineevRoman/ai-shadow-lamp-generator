@@ -99,14 +99,6 @@ uv run ai-shadow-lamp build source/examples/asymmetric_cat.png \
 uv run ai-shadow-lamp promote my-cat --name asymmetric_cat
 ```
 
-### 5. Запуск локального веб-интерфейса
-
-```bash
-uv run ai-shadow-lamp serve --host 127.0.0.1 --port 8000
-```
-
-После запуска откройте `http://127.0.0.1:8000` в браузере (поддерживаются загрузка фото, настройка параметров, просмотр маски с перемычками, симуляция тени, интерактивное 3D-превью `Three.js` и кнопка промоушена).
-
 ---
 
 ## Структура каталогов
@@ -118,13 +110,12 @@ uv run ai-shadow-lamp serve --host 127.0.0.1 --port 8000
 ├── pipeline/                         # Основной код пайплайна
 │   ├── config.py                     # Pydantic-схемы параметров и загрузка LED-пресетов
 │   ├── examples.py                   # Генератор эталонных силуэтов и синтетического фото
-│   ├── cli.py                        # Команды examples, extract, build, validate, promote, serve
+│   ├── cli.py                        # Команды examples, extract, build, validate, promote
 │   ├── silhouette/                   # Этап 1: сегментация, 4-связный авто-бриджинг, векторизация
 │   ├── geometry/                     # Этап 2: лучевые фрустумы, manifold3d, абажуры и база build123d
 │   ├── validation/                   # Этап 3: проверки 2-manifold и перспективный симулятор тени
-│   ├── export/                       # Этап 4: экспорт STL/3MF/SVG/PNG, SHA-256 и промоутер
-│   └── web/                          # FastAPI REST API и одностраничный Three.js превьюер
-├── tests/                            # Набор тестов pytest (геометрия, оптика, CLI, Web API)
+│   └── export/                       # Этап 4: экспорт STL/3MF/SVG/PNG, SHA-256 и промоутер
+├── tests/                            # Набор тестов pytest (геометрия, оптика, CLI)
 ├── models/registry.yaml              # Реестр моделей сегментации (isnet-general-use, u2net, silueta)
 ├── source/
 │   ├── examples/                     # Эталонные входные изображения

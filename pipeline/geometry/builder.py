@@ -125,6 +125,7 @@ def build_lamp(image_path: Path | str, cfg: PipelineConfig | None = None) -> Bui
         no_bridges=sil_cfg.no_bridges,
         seam_stitch_px=sil_cfg.seam_stitch_px,
         open_crown=open_crown,
+        radial_thicken_mm=sil_cfg.radial_thicken_mm,
     )
 
     simplify_wall_mm = sil_cfg.simplify_tolerance_mm / geo_cfg.wall_window_scale

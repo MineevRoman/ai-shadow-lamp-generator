@@ -62,6 +62,7 @@ class SilhouetteConfig(BaseModel):
     subject_scale: float = Field(default=1.0, ge=0.35, le=2.0)
     no_bridges: bool = False
     seam_stitch_px: int = Field(default=0, ge=0, le=24)
+    radial_thicken_mm: float = Field(default=0.0, ge=0.0, le=3.0)
 
 
 class LampGeometryConfig(BaseModel):

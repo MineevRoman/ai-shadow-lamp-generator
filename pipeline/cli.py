@@ -9,7 +9,6 @@ from typing import Literal
 import numpy as np
 import trimesh
 import typer
-import uvicorn
 from PIL import Image
 
 from pipeline.config import (
@@ -125,6 +124,12 @@ def cmd_build(
         "wired", help="Power housing mode for wall_hex (wired or rear 3xAAA battery box)"
     ),
     seam_stitch_px: int = typer.Option(0, min=0, max=24, help="Stitch narrow gaps (px)"),
+    radial_thicken_mm: float = typer.Option(
+        0.0,
+        min=0.0,
+        max=3.0,
+        help="Optional radial stroke thickening (mm on panel) so outer lines stay printable",
+    ),
     invert: bool = typer.Option(False),
     run_id: str | None = typer.Option(None, help="Output folder name under outputs/"),
 ) -> None:
@@ -138,6 +143,7 @@ def cmd_build(
         "subject_scale": subject_scale,
         "no_bridges": no_bridges,
         "seam_stitch_px": seam_stitch_px,
+        "radial_thicken_mm": radial_thicken_mm,
     }
     geo_kwargs: dict[str, object] = {
         "lamp_type": lamp_type,
@@ -238,12 +244,3 @@ def cmd_promote(
         typer.echo(f"Promotion failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Promoted '{run_id}' -> {dest}")
-
-
-@app.command("serve")
-def cmd_serve(
-    host: str = typer.Option("127.0.0.1"),
-    port: int = typer.Option(8000, min=1, max=65535),
-) -> None:
-    """Launch the local FastAPI web configurator and 3D STL previewer."""
-    uvicorn.run("pipeline.web.app:app", host=host, port=port, reload=False)

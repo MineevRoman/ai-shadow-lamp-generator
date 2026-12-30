@@ -122,11 +122,6 @@ uv run ai-shadow-lamp promote <run_id> [--name <имя_релиза>]
 ```
 Повторно сверяет SHA-256 всех файлов, `all_meshes_watertight`, `connected_components == 1` и `stencil_iou >= min_stencil_iou`, затем копирует финальные файлы в `production/<name>/` и формирует `manifest.json`.
 
-### `serve` — запуск локального Web UI и REST API
-```bash
-uv run ai-shadow-lamp serve --host 127.0.0.1 --port 8000
-```
-
 ---
 
 ## 4. Состав артефактов и расшифровка `report.json`
@@ -157,20 +152,7 @@ uv run ai-shadow-lamp serve --host 127.0.0.1 --port 8000
 
 ---
 
-## 5. Локальный REST API (`pipeline/web/app.py`)
-
-| Метод и путь | Описание |
-| :--- | :--- |
-| `GET /` | Отдаёт веб-интерфейс (`pipeline/web/static/index.html`) |
-| `GET /api/health` | Проверка живости: `{"status": "ok"}` |
-| `GET /api/presets` | Возвращает словарь `presets` из `led_presets.yaml` и `defaults` для `geometry` и `silhouette` |
-| `POST /api/generate` | Принимает `multipart/form-data`: обязательное поле `file` и опциональные поля `lamp_type`, `assembly_mode`, `polarity`, `led_preset`, `ai_mode`, `wall_thickness_mm`, `projection_width_mm`, `wall_distance_mm`, `repeat_count`, `invert`. Возвращает `{"run_id", "report", "files"}` |
-| `GET /api/runs/{run_id}/files/{filename}` | Скачивание артефакта из `outputs/<run_id>/` с защитой от path traversal |
-| `POST /api/runs/{run_id}/promote?name=<name>` | Промоушен запуска в `production/<name>/`; возвращает `{"promoted_to", "name"}` |
-
----
-
-## 6. Частые ошибки валидации и как их исправить
+## 5. Частые ошибки валидации и как их исправить
 
 | Сообщение об ошибке | Причина и решение |
 | :--- | :--- |

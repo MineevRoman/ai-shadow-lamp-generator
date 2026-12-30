@@ -27,7 +27,11 @@ Use this skill when converting a source photo, illustration, or line-art image i
   - Rasterize a solid structural bridge along the shortest path with width scaled from physical units so `min_bridge_width_mm >= 1.2` (for `0.4 mm` nozzle printability, >= 3 extrusion lines).
   - Re-verify 4-connectivity until only `1` solid component remains (`bridges_added` recorded in `report.json`).
 
-## 5. Review `mask_bridged.png`
+## 5. Optional Radial Perspective Stroke Compensation (`radial_thicken_mm`)
+Under central point-source projection, wall magnification scales linearly with radius `R` from the lamp center (`M(R) = R / r_panel`). Uniform lines in 2D artwork become thick near the lamp and fragile sub-nozzle hairs at the outer edge of the 3D-printed panels.
+- Set `radial_thicken_mm` (e.g., `1.0`–`1.6 mm` via `--radial-thicken-mm`; default `0.0` = off) to keep inner strokes (`r_norm <= 0.25`) untouched while progressively thickening outer solid strokes toward the rim.
+
+## 6. Review `mask_bridged.png`
 Before proceeding to 3D projection:
 1. Open `outputs/<run_id>/mask_raw.png` and `outputs/<run_id>/mask_bridged.png`.
 2. Confirm no tiny dust speckles remain (morphological cleanup removes sub-printable noise).

@@ -80,16 +80,26 @@ LED_GLARE_CAP_SOCKET_OD_R_MM = 5.5  # 11.0 mm OD (1.6 mm wall)
 LED_GLARE_CAP_SOCKET_H_MM = 3.2
 HEX_GROOVE_FLOOR_Z_MM = 2.0      # recessed groove floor (keeps 2.0 mm solid tape-ready base)
 HEX_GROOVE_DEPTH_MM = 3.2        # 3.2 mm deep panel grip with rim top at Z=5.2 mm!
-# Rear 3xAAA battery compartment (horizontal 54.5 x 38.5 x 14.2 mm pocket, zero supports)
-BATTERY_3AAA_POCKET_W_MM = 54.5
-BATTERY_3AAA_POCKET_H_MM = 38.5
-BATTERY_3AAA_POCKET_DEPTH_MM = 14.2
-BATTERY_3AAA_POCKET_Y_OFFSET_MM = -2.0
-BATTERY_3AAA_COVER_W_MM = 59.0
-BATTERY_3AAA_COVER_H_MM = 43.0
+# Rear 3xAAA direct-cell battery compartment (hollowed shell, 9x9 & 21x9 contact plate
+# slots, bottom-right 300 deg SS12D00 switch + wire channels, snap-fit cover, zero supports)
+BATTERY_3AAA_BAY_INNER_X_MM = 47.2   # between plate front faces (44.5 mm cell + compressed spring)
+BATTERY_3AAA_CELL_D_MM = 11.0        # AAA cell bay width (10.5-10.9 mm cell + clearance)
+BATTERY_3AAA_DIV_RIB_T_MM = 1.2      # dividing rib thickness between adjacent AAA cells
+BATTERY_3AAA_BAY_INNER_Y_MM = 35.4   # 3 * 11.0 + 2 * 1.2 mm
+BATTERY_3AAA_PLATE_SLOT_T_MM = 0.8   # slot thickness for 0.3-0.4 mm stamped contact plates
+BATTERY_3AAA_SINGLE_PLATE_W_MM = 9.5 # slot width for standard 9x9 mm single AAA plates
+BATTERY_3AAA_DUAL_PLATE_W_MM = 22.2  # slot width for standard 21x9 mm dual series bridge plates
+BATTERY_3AAA_BAY_OUTER_X_MM = 53.0   # outer X width of internal battery bay
+BATTERY_3AAA_BAY_OUTER_Y_MM = 40.6   # outer Y height of internal battery bay
+BATTERY_3AAA_POCKET_Y_OFFSET_MM = -1.5
+BATTERY_3AAA_COVER_W_MM = 50.1       # flush snap-fit cover width (in 50.6 mm rabbet)
+BATTERY_3AAA_COVER_H_MM = 37.7       # flush snap-fit cover height (in 38.2 mm rabbet)
 BATTERY_3AAA_COVER_T_MM = 2.4
-BATTERY_3AAA_SWITCH_W_MM = 10.5
-BATTERY_3AAA_SWITCH_H_MM = 5.5
+BATTERY_3AAA_SWITCH_W_MM = 6.2       # tight SS12D00 slider travel slot (knob 2mm + 2mm travel)
+BATTERY_3AAA_SWITCH_H_MM = 3.6       # tight SS12D00 slider U-notch height (closed by base.stl)
+BATTERY_3AAA_SWITCH_FACE_DEG = 300.0 # 300 deg world (5 o'clock bottom-right flat face)
+BATTERY_3AAA_RIM_LIP_H_MM = 0.9      # perimeter self-centering glue lip on battery_box top
+BATTERY_3AAA_RIM_LIP_T_MM = 1.1      # radial thickness of perimeter glue lip
 
 
 @dataclass(slots=True)
@@ -444,97 +454,326 @@ def build_wall_hex_led_glare_cap() -> trimesh.Trimesh:
 def build_wall_hex_battery_box(
     cfg: LampGeometryConfig,
 ) -> tuple[trimesh.Trimesh, trimesh.Trimesh]:
-    """Build zero-support rear 3xAAA battery housing (printed upside-down on Z=0).
+    """Build lightweight zero-support rear 3xAAA direct-cell battery housing.
 
-    Returns ``(box_world, box_print)`` where ``box_world`` sits in Z in [0, 16.5] flush
-    against the wall, with a horizontal 54.5 x 38.5 x 14.2 mm pocket for a standard 3xAAA
-    holder, a 2.4 mm flush rear cover rabbet, a bottom 270-deg slide-switch slot, a top
-    90-deg keyhole nail hanger, and a central 6 mm wire pass-through to the LED post.
+    Printed right-side-up on Z = 0 (solid flat rear wall face resting on the build plate,
+    open hollowed top at Z = 16.5 mm that mates and glues flush to the bottom of ``base.stl``):
+      - Clean 100% solid rear wall (Z = 0) with flush snap-fit battery cover opening and
+        support-free top keyhole nail hanger (90 deg, 12 o'clock).
+      - Hollowed 2.2 mm hexagonal interior hidden once glued to ``base.stl`` (saves >50%
+        filament vs solid block, zero overhangs).
+      - 3xAAA direct-cell bay with 1.2 mm dividing ribs and T-slot vertical retaining
+        rails for standard 9x9 mm single plates (+ / -) and 21x9 mm dual series bridges.
+      - SS12D00 slide-switch pocket centered on the bottom-right flat face (300 deg, 5 o'clock)
+        with open top wire routing directly to the central LED post bore.
+      - Three asymmetric alignment lugs on the Z = 16.5 mm mating face that drop into
+        matching sockets on the bottom of ``base.stl`` for clean, exact glue registration.
     """
     box_h = cfg.wall_hex_battery_box_height_mm  # 16.5 mm
     a_base_out = cfg.wall_hex_base_outer_apothem_mm
-    chamfer = 1.0
-    deck_t = box_h - BATTERY_3AAA_POCKET_DEPTH_MM  # 2.3 mm solid top deck (lies on Z_print=0)
-    r_base_corner = a_base_out / math.cos(math.radians(30.0))
+    outer_wall = 2.2
+    cover_t = BATTERY_3AAA_COVER_T_MM           # 2.4 mm (rear wall thickness == flush lid)
+    a_cav = a_base_out - outer_wall
 
-    # Flip Y for upside-down print orientation (180 deg around X -> Y_print = -Y_world)
-    pocket_y_p = -BATTERY_3AAA_POCKET_Y_OFFSET_MM  # +2.0 mm in print frame
-    # Top (+Y_world -> -Y_print) keyhole hanger sits cleanly above the battery pocket
-    keyhole_y_p = -(BATTERY_3AAA_COVER_H_MM / 2.0 - BATTERY_3AAA_POCKET_Y_OFFSET_MM + 6.5)
+    # Right-side-up world == print frame: +Y = up (12 o'clock), Z = 0 = wall face
+    pocket_y = BATTERY_3AAA_POCKET_Y_OFFSET_MM  # -1.5 mm (room for top keyhole hanger)
+    bay_ox = BATTERY_3AAA_BAY_OUTER_X_MM        # 53.0 mm
+    bay_oy = BATTERY_3AAA_BAY_OUTER_Y_MM        # 40.6 mm
+    cell_d = BATTERY_3AAA_CELL_D_MM             # 11.0 mm
+    cell_pitch = cell_d + BATTERY_3AAA_DIV_RIB_T_MM  # 12.2 mm
+    bay_ix = BATTERY_3AAA_BAY_INNER_X_MM        # 47.2 mm (between plate front faces)
+    slot_t = BATTERY_3AAA_PLATE_SLOT_T_MM       # 0.8 mm
+    lip_t = 1.0                                 # front retaining lip thickness
+    cell_clear_x = bay_ix - 2.0 * lip_t         # 45.2 mm clear between retaining lips
+    x_slot_center = bay_ix / 2.0 + slot_t / 2.0  # 24.0 mm
+
+    rabbet_w = BATTERY_3AAA_COVER_W_MM + 0.5    # 50.6 mm
+    rabbet_h = BATTERY_3AAA_COVER_H_MM + 0.5    # 38.2 mm
+    bay_z_floor = cover_t + 2.7                 # 5.1 mm (45-deg bevel all the way to cell_clear_x)
+
+    # Cell center Y coordinates (Cell 1 top, Cell 2 mid, Cell 3 bottom)
+    y_c1 = pocket_y + cell_pitch
+    y_c2 = pocket_y
+    y_c3 = pocket_y - cell_pitch
 
     with BuildPart() as part:
-        # 1. Outer chamfered pointy-top hex body (Z_p in [0, box_h])
+        # 1. Outer pointy-top hex shell (flat rear wall on Z = 0, full height 16.5 mm)
         with BuildSketch(Plane.XY.offset(0.0)):
-            BdPolygon(_hex_vertices_2d(a_base_out - chamfer), align=None)
-        with BuildSketch(Plane.XY.offset(chamfer)):
             BdPolygon(_hex_vertices_2d(a_base_out), align=None)
-        loft(mode=Mode.ADD)
+        extrude(amount=box_h, mode=Mode.ADD)
 
-        with BuildSketch(Plane.XY.offset(chamfer)):
-            BdPolygon(_hex_vertices_2d(a_base_out), align=None)
-        extrude(amount=box_h - chamfer, mode=Mode.ADD)
+        # 2. Hollow out interior from Z = cover_t upward (keeps solid rear wall + 2.2 mm shell)
+        with BuildSketch(Plane.XY.offset(cover_t)):
+            BdPolygon(_hex_vertices_2d(a_cav), align=None)
+        extrude(amount=box_h - cover_t + 0.6, mode=Mode.SUBTRACT)
 
-        # 2. Main 3xAAA battery pocket opening straight UP (+Z_p = rear wall face)
-        with Locations((0.0, pocket_y_p, deck_t)):
+        # 3. Internal 3xAAA battery bay wall block (Z in [cover_t - 0.1, box_h])
+        with Locations((0.0, pocket_y, cover_t - 0.1)):
             Box(
-                BATTERY_3AAA_POCKET_W_MM,
-                BATTERY_3AAA_POCKET_H_MM,
-                BATTERY_3AAA_POCKET_DEPTH_MM + 0.6,
+                bay_ox,
+                bay_oy,
+                box_h - cover_t + 0.1,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
+                mode=Mode.ADD,
             )
 
-        # 3. Flush rear rabbet step for battery_cover.stl (Z_p in [box_h - 2.5, box_h])
-        with Locations((0.0, pocket_y_p, box_h - BATTERY_3AAA_COVER_T_MM - 0.1)):
+        # 4. SS12D00 switch mounting boss centered on 300 deg face (5 o'clock bottom-right)
+        sw_ang = BATTERY_3AAA_SWITCH_FACE_DEG
+        with Locations(Rot(0.0, 0.0, sw_ang)):
+            with Locations((a_cav - 2.4, 0.0, cover_t - 0.1)):
+                Box(
+                    6.0,
+                    15.4,
+                    box_h - cover_t + 0.1,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.ADD,
+                )
+
+        # 5. Perimeter self-centering hex glue lip on top rim (Z in [box_h, box_h + 0.9])
+        #    Drops cleanly into the matching perimeter groove on the bottom of base.stl.
+        with BuildSketch(Plane.XY.offset(box_h - 0.1)):
+            BdPolygon(_hex_vertices_2d(a_cav + BATTERY_3AAA_RIM_LIP_T_MM), align=None)
+        extrude(amount=BATTERY_3AAA_RIM_LIP_H_MM + 0.1, mode=Mode.ADD)
+        with BuildSketch(Plane.XY.offset(box_h - 0.1)):
+            BdPolygon(_hex_vertices_2d(a_cav), align=None)
+        extrude(amount=BATTERY_3AAA_RIM_LIP_H_MM + 0.4, mode=Mode.SUBTRACT)
+
+        # 6. Rear flush cover opening (Z in [0, cover_t]) + 45-deg self-supporting bevel
+        with Locations((0.0, pocket_y, -0.1)):
             Box(
-                BATTERY_3AAA_COVER_W_MM + 0.4,
-                BATTERY_3AAA_COVER_H_MM + 0.4,
-                BATTERY_3AAA_COVER_T_MM + 0.7,
+                rabbet_w,
+                rabbet_h,
+                cover_t + 0.15,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
-
-        # 4. Central 6 mm wire pass-through hole through the solid top deck into base.stl
-        with Locations((0.0, 0.0, -0.1)):
-            Cylinder(
-                radius=3.0,
-                height=deck_t + 0.8,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
+        with BuildSketch(Plane.XY.offset(cover_t)):
+            BdPolygon(
+                [
+                    (-rabbet_w / 2.0, pocket_y - rabbet_h / 2.0),
+                    (rabbet_w / 2.0, pocket_y - rabbet_h / 2.0),
+                    (rabbet_w / 2.0, pocket_y + rabbet_h / 2.0),
+                    (-rabbet_w / 2.0, pocket_y + rabbet_h / 2.0),
+                ],
+                align=None,
             )
+        with BuildSketch(Plane.XY.offset(bay_z_floor)):
+            BdPolygon(
+                [
+                    (-cell_clear_x / 2.0, pocket_y - BATTERY_3AAA_BAY_INNER_Y_MM / 2.0),
+                    (cell_clear_x / 2.0, pocket_y - BATTERY_3AAA_BAY_INNER_Y_MM / 2.0),
+                    (cell_clear_x / 2.0, pocket_y + BATTERY_3AAA_BAY_INNER_Y_MM / 2.0),
+                    (-cell_clear_x / 2.0, pocket_y + BATTERY_3AAA_BAY_INNER_Y_MM / 2.0),
+                ],
+                align=None,
+            )
+        loft(mode=Mode.SUBTRACT)
 
-        # 5. Bottom (270 deg world -> +Y_print = 90 deg) mini slide-switch slot
-        sw_z = deck_t + 3.0
-        with Locations((0.0, r_base_corner - 6.0, sw_z)):
+        # Two fixed locating-tab slots on +Y bay wall with 45-deg self-supporting roof
+        for tx in (-14.0, 14.0):
+            y_in = pocket_y + rabbet_h / 2.0 - 0.1
+            y_out = pocket_y + bay_oy / 2.0 - 0.6
+            with Locations((tx, 0.5 * (y_in + y_out), 1.1)):
+                Box(
+                    7.8,
+                    y_out - y_in,
+                    1.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            with BuildSketch(Plane.XY.offset(2.45)):
+                BdPolygon(
+                    [
+                        (tx - 3.9, y_in),
+                        (tx + 3.9, y_in),
+                        (tx + 3.9, y_out),
+                        (tx - 3.9, y_out),
+                    ],
+                    align=None,
+                )
+            with BuildSketch(Plane.XY.offset(2.45 + (y_out - y_in))):
+                BdPolygon(
+                    [
+                        (tx - 3.9, y_in),
+                        (tx + 3.9, y_in),
+                        (tx + 3.9, y_in + 0.2),
+                        (tx - 3.9, y_in + 0.2),
+                    ],
+                    align=None,
+                )
+            loft(mode=Mode.SUBTRACT)
+
+        # Center snap-fit catch recess on -Y bay wall with 45-deg self-supporting roof
+        y_in_b = pocket_y - rabbet_h / 2.0 + 0.1
+        y_out_b = pocket_y - bay_oy / 2.0 + 0.6
+        with Locations((0.0, 0.5 * (y_in_b + y_out_b), 1.1)):
             Box(
-                BATTERY_3AAA_SWITCH_W_MM,
-                16.0,
-                BATTERY_3AAA_SWITCH_H_MM,
+                7.0,
+                y_in_b - y_out_b,
+                1.4,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with BuildSketch(Plane.XY.offset(2.45)):
+            BdPolygon(
+                [
+                    (-3.5, y_out_b),
+                    (3.5, y_out_b),
+                    (3.5, y_in_b),
+                    (-3.5, y_in_b),
+                ],
+                align=None,
+            )
+        with BuildSketch(Plane.XY.offset(2.45 + (y_in_b - y_out_b))):
+            BdPolygon(
+                [
+                    (-3.5, y_in_b - 0.2),
+                    (3.5, y_in_b - 0.2),
+                    (3.5, y_in_b),
+                    (-3.5, y_in_b),
+                ],
+                align=None,
+            )
+        loft(mode=Mode.SUBTRACT)
+
+        # 7. Carve full open 3xAAA interior (no floating mid-air dividing ribs -> zero overhangs!)
+        #    The 1.0 mm retaining lips + center ribs between the 6.6 mm spring windows align
+        #    all 3 AAA cells and clamp both single (9x9) and dual (21x9) contact plates.
+        with Locations((0.0, pocket_y, bay_z_floor - 0.1)):
+            Box(
+                cell_clear_x,
+                BATTERY_3AAA_BAY_INNER_Y_MM,
+                box_h - bay_z_floor + 0.7,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        for yc in (y_c1, y_c2, y_c3):
+            with Locations((0.0, yc, bay_z_floor - 0.1)):
+                Box(
+                    bay_ix + 0.2,
+                    6.6,
+                    box_h - bay_z_floor + 0.7,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+
+        # 9. Vertical T-slot pockets for stamped AAA contact plates (0.8 mm thick, open upward)
+        #    - Cell 1 Left (-X): 9.5 mm single terminal plate
+        #    - Cell 3 Right (+X): 9.5 mm single terminal plate (next to 5 o'clock switch!)
+        #    - Cell 1+2 Right (+X): 22.2 mm dual series bridge plate
+        #    - Cell 2+3 Left (-X): 22.2 mm dual series bridge plate
+        slot_h = box_h - bay_z_floor + 0.7
+        with Locations((-x_slot_center, y_c1, bay_z_floor - 0.1)):
+            Box(
+                slot_t,
+                BATTERY_3AAA_SINGLE_PLATE_W_MM,
+                slot_h,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((x_slot_center, y_c3, bay_z_floor - 0.1)):
+            Box(
+                slot_t,
+                BATTERY_3AAA_SINGLE_PLATE_W_MM,
+                slot_h,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((x_slot_center, 0.5 * (y_c1 + y_c2), bay_z_floor - 0.1)):
+            Box(
+                slot_t,
+                BATTERY_3AAA_DUAL_PLATE_W_MM,
+                slot_h,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations((-x_slot_center, 0.5 * (y_c2 + y_c3), bay_z_floor - 0.1)):
+            Box(
+                slot_t,
+                BATTERY_3AAA_DUAL_PLATE_W_MM,
+                slot_h,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
 
-        # 6. Top (+Y_world -> -Y_print) keyhole nail hanger in rear wall (Z_p near box_h)
-        with Locations((0.0, keyhole_y_p + 1.5, box_h - 6.0)):
+        # 10. Open-top wire routing notches from both single terminal plates out to hollow wings
+        #     (wires run freely across the open top to the switch & base.stl central LED bore)
+        with Locations((-(bay_ox / 2.0 - 1.5), y_c1, box_h - 3.5)):
+            Box(
+                5.0,
+                3.2,
+                4.2,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        with Locations(((bay_ox / 2.0 - 1.5), y_c3, box_h - 3.5)):
+            Box(
+                5.0,
+                3.2,
+                4.2,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.SUBTRACT,
+            )
+        # Wire pass-through notches at the top of the left/right bay walls at Y = 0
+        # so wires drop straight into base.stl's central LED post bore without pinching
+        for sx in (-1.0, 1.0):
+            with Locations((sx * (bay_ox / 2.0 - 1.5), 0.0, box_h - 2.6)):
+                Box(
+                    5.5,
+                    3.6,
+                    3.2,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+
+        # 10. Carve SS12D00 switch interior pocket & tight top-open U-notch actuator slot
+        #     (zero overhangs/bridges: U-notch opens straight to Z = box_h and is closed
+        #     cleanly from above when base.stl is glued on top!).
+        with Locations(Rot(0.0, 0.0, sw_ang)):
+            # Interior body pocket for SS12D00 (8.6 x 4.3 x 3.8 mm body, drop-in from top)
+            with Locations((a_cav - 2.2, 0.0, box_h - 4.8)):
+                Box(
+                    4.8,
+                    9.8,
+                    5.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            # Outer wall tight U-notch actuator slot (6.2 x 3.6 mm, open to top -> zero overhang!)
+            with Locations((a_base_out - 1.0, 0.0, box_h - BATTERY_3AAA_SWITCH_H_MM)):
+                Box(
+                    5.0,
+                    BATTERY_3AAA_SWITCH_W_MM,
+                    BATTERY_3AAA_SWITCH_H_MM + BATTERY_3AAA_RIM_LIP_H_MM + 0.6,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+            # Open wire pass-through from switch pocket inward into the hollow shell
+            with Locations((a_cav - 5.2, 0.0, cover_t)):
+                Box(
+                    4.0,
+                    7.6,
+                    box_h - cover_t + 0.6,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+
+        # 11. Top (+Y, 12 o'clock) keyhole nail hanger straight through the 2.4 mm rear wall
+        #     (hollow interior behind the wall gives natural clearance for the nail head
+        #     with zero extra boss walls and zero supports).
+        keyhole_y = pocket_y + bay_oy / 2.0 + 8.5  # +27.3 mm
+        with Locations((0.0, keyhole_y - 1.8, -0.1)):
             Cylinder(
                 radius=3.6,
-                height=6.5,
+                height=cover_t + 0.4,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
-        with Locations((0.0, keyhole_y_p - 1.2, box_h - 6.0)):
+        with Locations((0.0, keyhole_y + 1.0, -0.1)):
             Box(
                 4.2,
                 5.0,
-                6.5,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations((0.0, keyhole_y_p - 0.6, box_h - 4.5)):
-            Box(
-                7.6,
-                6.2,
-                2.5,
+                cover_t + 0.4,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
@@ -547,28 +786,63 @@ def build_wall_hex_battery_box(
     box_print = manifold_to_trimesh(trimesh_to_manifold(loaded))
     box_print.apply_translation([0.0, 0.0, -float(box_print.bounds[0, 2])])
 
-    # World pose: flip 180 deg around X so rear cover face sits flush on wall Z = 0
-    rot_x = trimesh.transformations.rotation_matrix(math.pi, [1.0, 0.0, 0.0])
+    # Right-side-up: print pose IS world pose (Z = 0 flush against wall, Z = 16.5 mates to base)
     box_world = box_print.copy()
-    box_world.apply_transform(rot_x)
-    box_world.apply_translation([0.0, 0.0, -float(box_world.bounds[0, 2])])
     return box_world, box_print
 
 
 def build_wall_hex_battery_cover() -> trimesh.Trimesh:
-    """Build flush flat-printed rear lid for the 3xAAA battery compartment."""
-    w = BATTERY_3AAA_COVER_W_MM - 0.2  # 58.8 mm (0.3 mm per side clearance in 59.4 mm rabbet)
-    h = BATTERY_3AAA_COVER_H_MM - 0.2  # 42.8 mm
-    t = BATTERY_3AAA_COVER_T_MM        # 2.4 mm
+    """Build flush flat-printed snap-fit lid for the 3xAAA battery compartment.
+
+    Printed outer-face down on Z = 0 (matching the solid rear wall of ``battery_box.stl``).
+    Features two fixed locating tabs at the top edge (+Y, Z in [1.2, 2.4]) and a flexible
+    cantilever snap-fit latch with release notch at the bottom edge (-Y). Zero supports.
+    """
+    w = BATTERY_3AAA_COVER_W_MM   # 50.1 mm
+    h = BATTERY_3AAA_COVER_H_MM   # 37.7 mm
+    t = BATTERY_3AAA_COVER_T_MM   # 2.4 mm
 
     with BuildPart() as part:
+        # 1. Main flush cover plate (Z in [0, 2.4], outer face on Z = 0)
         with Locations((0.0, 0.0, 0.0)):
             Box(w, h, t, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.ADD)
-        # Small finger-nail pry notch at bottom edge (-Y)
-        with Locations((0.0, -h / 2.0, -0.1)):
-            Cylinder(
-                radius=3.2,
-                height=t + 0.4,
+
+        # 2. Two fixed locating tabs along the +Y edge (Z in [1.2, 2.4], inner half of lid)
+        for tx in (-14.0, 14.0):
+            with Locations((tx, h / 2.0 + 0.9, 0.0)):
+                Box(
+                    7.0,
+                    2.0,
+                    1.2,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.ADD,
+                )
+
+        # 3. Flexible cantilever snap-fit latch on the -Y edge (two 1.2 x 9.5 mm relief cuts)
+        for sx in (-4.8, 4.8):
+            with Locations((sx, -(h / 2.0 - 4.75 + 0.1), -0.1)):
+                Box(
+                    1.2,
+                    9.7,
+                    t + 0.4,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.SUBTRACT,
+                )
+        # Snap-fit hook barb protruding -0.9 mm on the inner half of the cantilever tip
+        with Locations((0.0, -(h / 2.0 + 0.45), 0.0)):
+            Box(
+                6.2,
+                1.0,
+                1.2,
+                align=(Align.CENTER, Align.CENTER, Align.MIN),
+                mode=Mode.ADD,
+            )
+        # Fingernail pry/flex notch on the outer half of the cantilever tip
+        with Locations((0.0, -(h / 2.0 - 1.4), t - 0.9)):
+            Box(
+                5.0,
+                2.2,
+                1.1,
                 align=(Align.CENTER, Align.CENTER, Align.MIN),
                 mode=Mode.SUBTRACT,
             )
@@ -615,16 +889,22 @@ def build_wall_hex_base(
     z_root_top = min(z_spigot_bot - 2.0, plate_h + 5.0)
 
     with BuildPart() as part:
-        # 1. Low-profile chamfered pointy-top hex base body (Z in [0, rim_top_z=5.2 mm])
-        with BuildSketch(Plane.XY.offset(0.0)):
-            BdPolygon(_hex_vertices_2d(a_base_out - chamfer), align=None)
-        with BuildSketch(Plane.XY.offset(chamfer)):
-            BdPolygon(_hex_vertices_2d(a_base_out), align=None)
-        loft(mode=Mode.ADD)
+        # 1. Low-profile pointy-top hex base body (Z in [0, rim_top_z=5.2 mm])
+        #    In battery_3aaa mode, keep bottom edge flat so it glues flush onto battery_box.stl.
+        if cfg.power_mode == "battery_3aaa":
+            with BuildSketch(Plane.XY.offset(0.0)):
+                BdPolygon(_hex_vertices_2d(a_base_out), align=None)
+            extrude(amount=rim_top_z, mode=Mode.ADD)
+        else:
+            with BuildSketch(Plane.XY.offset(0.0)):
+                BdPolygon(_hex_vertices_2d(a_base_out - chamfer), align=None)
+            with BuildSketch(Plane.XY.offset(chamfer)):
+                BdPolygon(_hex_vertices_2d(a_base_out), align=None)
+            loft(mode=Mode.ADD)
 
-        with BuildSketch(Plane.XY.offset(chamfer)):
-            BdPolygon(_hex_vertices_2d(a_base_out), align=None)
-        extrude(amount=rim_top_z - chamfer, mode=Mode.ADD)
+            with BuildSketch(Plane.XY.offset(chamfer)):
+                BdPolygon(_hex_vertices_2d(a_base_out), align=None)
+            extrude(amount=rim_top_z - chamfer, mode=Mode.ADD)
 
         # 2. Recessed 360-deg hexagonal panel-seating groove at Z in [2.0, 5.2] (3.2 mm deep!)
         with BuildSketch(Plane.XY.offset(groove_floor_z)):
@@ -635,9 +915,26 @@ def build_wall_hex_base(
             BdPolygon(_hex_vertices_2d(g_in), align=None)
         extrude(amount=groove_h + 0.1, mode=Mode.ADD)
 
-        with BuildSketch(Plane.XY.offset(plate_h)):
-            BdPolygon(_hex_vertices_2d(inner_lip_in), align=None)
-        extrude(amount=(rim_top_z - plate_h) + 0.6, mode=Mode.SUBTRACT)
+        if cfg.power_mode == "battery_3aaa":
+            # Clean, completely smooth solid opaque interior floor (1.6 mm thick — zero bumps
+            # or bosses visible from the front, hides batteries & wires while saving ~11 g!).
+            thin_floor_z = 1.6
+            with BuildSketch(Plane.XY.offset(thin_floor_z)):
+                BdPolygon(_hex_vertices_2d(inner_lip_in), align=None)
+            extrude(amount=(rim_top_z - thin_floor_z) + 0.6, mode=Mode.SUBTRACT)
+
+            # Central LED post base pad (r = 8.5 mm, Z in [0, plate_h])
+            with Locations((0.0, 0.0, 0.0)):
+                Cylinder(
+                    radius=LED_POST_ROOT_RADIUS_MM + 0.5,
+                    height=plate_h,
+                    align=(Align.CENTER, Align.CENTER, Align.MIN),
+                    mode=Mode.ADD,
+                )
+        else:
+            with BuildSketch(Plane.XY.offset(plate_h)):
+                BdPolygon(_hex_vertices_2d(inner_lip_in), align=None)
+            extrude(amount=(rim_top_z - plate_h) + 0.6, mode=Mode.SUBTRACT)
 
         # 3. Integrated central vertical LED post (conical root + 8.0 mm shaft + 6.8 mm spigot)
         with BuildSketch(Plane.XY.offset(plate_h - 0.5)):
@@ -704,7 +1001,17 @@ def build_wall_hex_base(
             )
 
         # 7. Single top (+Y, 90 deg) keyhole nail hanger slot (wired mode; in battery_3aaa
-        #    mode the keyhole sits on the rear of battery_box.stl instead).
+        #    mode, cut a clean 360-deg perimeter glue groove on the bottom Z = 0..1.1 mm
+        #    that self-centers onto battery_box.stl's top rim lip).
+        if cfg.power_mode == "battery_3aaa":
+            a_cav = a_base_out - 2.2
+            groove_in = a_cav - 0.25
+            groove_out = a_cav + BATTERY_3AAA_RIM_LIP_T_MM + 0.25
+            glue_groove_d = BATTERY_3AAA_RIM_LIP_H_MM + 0.2  # 1.1 mm deep (leaves 0.9 mm floor)
+            with BuildSketch(Plane.XY.offset(-0.1)):
+                BdPolygon(_hex_vertices_2d(groove_out), align=None)
+                BdPolygon(_hex_vertices_2d(groove_in), align=None, mode=Mode.SUBTRACT)
+            extrude(amount=glue_groove_d + 0.1, mode=Mode.SUBTRACT)
         if cfg.power_mode == "wired":
             with Locations((0.0, mount_r - 1.5, -0.1)):
                 Cylinder(
@@ -850,6 +1157,11 @@ def build_wall_hex_lamp(
         z_edge = cfg.led_z_mm * (1.0 - a_out / max(a_out + 5.0, max_halo_r))
         z_top = max(z_collar + 8.0, z_edge - 0.3)
         z_cut_top = z_top + 2.0
+    elif not cfg.include_cap:
+        # Capless dark-background mode: stop cleanly 2 mm above LED to block stray wall light
+        # without wasting unused panel height above the emitter.
+        z_top = min(cfg.wall_hex_cap_inner_z_mm - 0.3, cfg.led_z_mm + 2.0)
+        z_cut_top = cfg.led_z_mm - 2.5
     else:
         z_top = cfg.wall_hex_cap_inner_z_mm - 0.3
         z_cut_top = cfg.led_z_mm - 2.5
