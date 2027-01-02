@@ -657,63 +657,35 @@ def build_wall_hex_battery_box(
                     mode=Mode.SUBTRACT,
                 )
 
-        # 9. Vertical T-slot pockets for stamped AAA contact plates (0.8 mm thick, open upward)
-        #    - Cell 1 Left (-X): 9.5 mm single terminal plate
-        #    - Cell 3 Right (+X): 9.5 mm single terminal plate (next to 5 o'clock switch!)
-        #    - Cell 1+2 Right (+X): 22.2 mm dual series bridge plate
-        #    - Cell 2+3 Left (-X): 22.2 mm dual series bridge plate
+        # 9. Vertical T-slot pockets for 6 individual stamped AAA single contact plates
+        #    (standard 9x9 mm plates, 0.8 mm thick slot, open upward; separated by 2.7 mm
+        #    solid plastic pillars between adjacent cells so every plate sits firmly without
+        #    needing 21x9 mm dual series bridge plates).
         slot_h = box_h - bay_z_floor + 0.7
-        with Locations((-x_slot_center, y_c1, bay_z_floor - 0.1)):
-            Box(
-                slot_t,
-                BATTERY_3AAA_SINGLE_PLATE_W_MM,
-                slot_h,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations((x_slot_center, y_c3, bay_z_floor - 0.1)):
-            Box(
-                slot_t,
-                BATTERY_3AAA_SINGLE_PLATE_W_MM,
-                slot_h,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations((x_slot_center, 0.5 * (y_c1 + y_c2), bay_z_floor - 0.1)):
-            Box(
-                slot_t,
-                BATTERY_3AAA_DUAL_PLATE_W_MM,
-                slot_h,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations((-x_slot_center, 0.5 * (y_c2 + y_c3), bay_z_floor - 0.1)):
-            Box(
-                slot_t,
-                BATTERY_3AAA_DUAL_PLATE_W_MM,
-                slot_h,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
+        for sx in (-1.0, 1.0):
+            for yc in (y_c1, y_c2, y_c3):
+                with Locations((sx * x_slot_center, yc, bay_z_floor - 0.1)):
+                    Box(
+                        slot_t,
+                        BATTERY_3AAA_SINGLE_PLATE_W_MM,
+                        slot_h,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
 
-        # 10. Open-top wire routing notches from both single terminal plates out to hollow wings
-        #     (wires run freely across the open top to the switch & base.stl central LED bore)
-        with Locations((-(bay_ox / 2.0 - 1.5), y_c1, box_h - 3.5)):
-            Box(
-                5.0,
-                3.2,
-                4.2,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
-        with Locations(((bay_ox / 2.0 - 1.5), y_c3, box_h - 3.5)):
-            Box(
-                5.0,
-                3.2,
-                4.2,
-                align=(Align.CENTER, Align.CENTER, Align.MIN),
-                mode=Mode.SUBTRACT,
-            )
+        # 10. Open-top wire routing notches behind all 6 single contact plates out to the
+        #     hollow side wings so series jumper wires (C1+ <-> C2- on +X, C2+ <-> C3- on -X)
+        #     and main output leads (C1 on -X, C3 on +X) exit cleanly without pinching.
+        for sx in (-1.0, 1.0):
+            for yc in (y_c1, y_c2, y_c3):
+                with Locations((sx * (bay_ox / 2.0 - 1.5), yc, box_h - 3.5)):
+                    Box(
+                        5.0,
+                        3.2,
+                        4.2,
+                        align=(Align.CENTER, Align.CENTER, Align.MIN),
+                        mode=Mode.SUBTRACT,
+                    )
         # Wire pass-through notches at the top of the left/right bay walls at Y = 0
         # so wires drop straight into base.stl's central LED post bore without pinching
         for sx in (-1.0, 1.0):
